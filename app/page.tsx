@@ -16,7 +16,7 @@ type Contact = {
 };
 
 const contacts: Contact[] = [
-  { id: "01", label: "微信", icon: "微", avatar: "/hyouya-avatar.jpg", nickname: "氷鵺", identifier: "微信号：Mizusumi" },
+  { id: "01", label: "微信", icon: "微", avatar: "/wechat-avatar-20261112.jpg", nickname: "Mizu氷鵺", identifier: "微信号：Mizusumi" },
   { id: "02", label: "BILIBILI", icon: "B", avatar: "/mizu-avatar.jpg", nickname: "水澄Mizu", identifier: "UID：1023885059", href: "https://space.bilibili.com/1023885059" },
   { id: "03", label: "GITHUB", icon: "GH", avatar: "/mizu-avatar.jpg", nickname: "水澄Mizusumi", identifier: "用户名：Nightmizus", href: "https://github.com/Nightmizus" },
   { id: "04", label: "邮箱", icon: "@", value: "Nightmizus@gmail.com", note: "合作与正式联系", href: "mailto:Nightmizus@gmail.com" },
