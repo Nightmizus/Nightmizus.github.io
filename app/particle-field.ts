@@ -25,7 +25,11 @@ export const hash = (index: number) => {
 };
 
 export function avatarBounds(width: number, height: number): Bounds {
-  const size = Math.min(width * (width <= 600 ? 0.48 : 0.36), height * 0.64, 560);
+  if (width <= 600) {
+    const size = Math.min(width * 0.88, height * 0.6, 560);
+    return { x: (width - size) / 2, y: height * 0.35 - size / 2, size };
+  }
+  const size = Math.min(width * 0.36, height * 0.64, 560);
   return { x: width * 0.72 - size / 2, y: (height - size) / 2, size };
 }
 

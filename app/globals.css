@@ -279,6 +279,22 @@ a {
 }
 
 @media (max-width: 600px) {
+  .introduction {
+    grid-template-columns: 8vw minmax(0, 1fr) 8vw;
+    grid-template-rows: 70svh minmax(30svh, auto);
+    align-items: start;
+    padding-block: 0;
+  }
+
+  .introduction-copy {
+    grid-row: 2;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+
+  .homepage .scroll-prompt {
+    margin-top: 20px;
+  }
+
   .directory {
     grid-template-columns: 1fr;
     gap: 40px;
