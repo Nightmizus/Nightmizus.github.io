@@ -99,24 +99,42 @@ a {
   user-select: none;
 }
 
-.background-dot {
-  opacity: 0.06;
+.dot-controls {
+  position: absolute;
+  top: calc(100svh - 80px);
+  right: 8vw;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .background-dot {
-    animation: dot-shimmer var(--dot-duration) ease-in-out var(--dot-delay) infinite;
-  }
+.avatar-test-button {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
-@keyframes dot-shimmer {
-  0%, 100% {
-    opacity: 0.025;
-  }
+.avatar-test-button:hover,
+.avatar-test-button[aria-pressed="true"] {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
 
-  50% {
-    opacity: var(--dot-peak);
-  }
+.avatar-test-button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.avatar-error {
+  max-width: 160px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .homepage :where(h1, h2, p, ul) {
