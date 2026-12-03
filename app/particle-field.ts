@@ -194,11 +194,14 @@ export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds):
   });
 }
 
-/** Concentric crests travel out from the portrait's center in idle mode. */
-export function idlePulse(dot: Dot, time: number, ripple: boolean, centerX: number, centerY: number): number {
-  if (!ripple) return (1 + Math.sin(time / dot.period * Math.PI * 2 + dot.phase)) / 2;
-  const distance = Math.hypot(dot.x - centerX, dot.y - centerY);
-  return ((1 + Math.cos((distance / 150 - time / 2600) * Math.PI * 2)) / 2) ** 3;
+/** One horizontal light band sweeps downward at 28 px/s and loops offscreen. */
+export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportHeight: number): number {
+  if (!sweep) return (1 + Math.sin(time / dot.period * Math.PI * 2 + dot.phase)) / 2;
+  const halfWidth = 120;
+  const centerY = (viewportHeight * 0.25 + time * 0.028 + halfWidth) % (viewportHeight + halfWidth * 2) - halfWidth;
+  const distance = Math.abs(dot.y - centerY);
+  if (distance >= halfWidth) return 0;
+  return ((1 + Math.cos(distance / halfWidth * Math.PI)) / 2) ** 2;
 }
 
 /** A brief, smooth dip keeps contour lines readable for most of each cycle. */

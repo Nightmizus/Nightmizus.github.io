@@ -6,10 +6,10 @@ import { assignAvatar, avatarBounds, contourAlpha, createDots, DOT_RADIUS, dotPo
 export default function DotBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const toggleRef = useRef<(active: boolean) => void>(() => {});
-  const rippleRef = useRef(true);
+  const sweepRef = useRef(true);
   const repaintRef = useRef<() => void>(() => {});
   const [active, setActive] = useState(false);
-  const [ripple, setRipple] = useState(true);
+  const [sweep, setSweep] = useState(true);
   const [imageState, setImageState] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function DotBackground() {
       const amount = progress * scrollFade;
       for (const dot of dots) {
         const position = dotPosition(dot, amount);
-        const pulse = idlePulse(dot, motion.matches ? 0 : time, rippleRef.current, width * 0.72, height * 0.5);
+        const pulse = idlePulse(dot, motion.matches ? 0 : time, sweepRef.current, height);
         const baseAlpha = 0.09 + pulse * (dot.peak - 0.09);
         const portraitAlpha = motion.matches ? 0.82 : contourAlpha(dot, time);
         context.globalAlpha = baseAlpha + (portraitAlpha - baseAlpha) * position.amount;
@@ -133,16 +133,16 @@ export default function DotBackground() {
         <button
           type="button"
           className="avatar-test-button"
-          aria-pressed={!ripple}
+          aria-pressed={!sweep}
           aria-controls="avatar-dots"
           onClick={() => {
-            const next = !ripple;
-            setRipple(next);
-            rippleRef.current = next;
+            const next = !sweep;
+            setSweep(next);
+            sweepRef.current = next;
             repaintRef.current();
           }}
         >
-          {ripple ? "Test random twinkle" : "Restore ripples"}
+          {sweep ? "Test random twinkle" : "Restore sweep"}
         </button>
         <button
           type="button"
@@ -159,7 +159,7 @@ export default function DotBackground() {
           {imageState === "loading" ? "Loading avatar…" : active ? "Reset dots" : "Test avatar"}
         </button>
         <span role="status" className={imageState === "error" ? "avatar-error" : "sr-only"}>
-          {imageState === "error" ? "Avatar could not be loaded. Reload to try again." : active ? "The background dots are tracing my avatar's contours." : ripple ? "Ripple twinkle is active." : "Random twinkle is active."}
+          {imageState === "error" ? "Avatar could not be loaded. Reload to try again." : active ? "The background dots are tracing my avatar's contours." : sweep ? "Slow sweep is active." : "Random twinkle is active."}
         </span>
       </div>
     </>

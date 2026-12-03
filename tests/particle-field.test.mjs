@@ -133,13 +133,16 @@ test("blank or transparent images produce no contours and leave dots alone", () 
   }
 });
 
-test("idle ripples share circular wavefronts and travel outward; random mode stays independent", () => {
-  const dot = { x: 150, y: 0, phase: 0, period: 4000 };
-  assert.equal(idlePulse(dot, 0, true, 0, 0), 1);
-  assert.equal(idlePulse({ ...dot, x: 0, y: 150, phase: 2 }, 0, true, 0, 0), 1);
-  assert.equal(idlePulse({ ...dot, x: 225 }, 0, true, 0, 0), 0);
-  assert.equal(idlePulse({ ...dot, x: 225 }, 1300, true, 0, 0), 1);
-  assert.notEqual(idlePulse(dot, 0, false, 0, 0), idlePulse({ ...dot, phase: 2 }, 0, false, 0, 0));
+test("a single straight idle band moves slowly down the screen; random mode stays independent", () => {
+  const dot = { x: 150, y: 200, phase: 0, period: 4000 };
+  assert.equal(idlePulse(dot, 0, true, 800), 1);
+  assert.equal(idlePulse({ ...dot, x: 1400, phase: 2 }, 0, true, 800), 1, "all columns share the same horizontal wavefront");
+  assert.ok(idlePulse(dot, 1000, true, 800) > 0.7, "the band moves gently over one second");
+  assert.equal(idlePulse({ ...dot, y: 424 }, 8000, true, 800), 1, "the crest moves down 224 pixels over eight seconds");
+  assert.equal(idlePulse(dot, 8000, true, 800), 0, "no repeated wave crests remain behind the band");
+  assert.equal(idlePulse({ ...dot, y: 600 }, 0, true, 800), 0);
+  assert.ok(Math.abs(idlePulse(dot, 1040 / 0.028, true, 800) - 1) < 1e-8, "the single band loops after clearing the viewport");
+  assert.notEqual(idlePulse(dot, 0, false, 800), idlePulse({ ...dot, phase: 2 }, 0, false, 800));
 });
 
 test("contour dots have a short dim interval and stay bright for most of each cycle", () => {
