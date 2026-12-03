@@ -39,7 +39,7 @@ test("every point inside is selected, and distant points remain at home", () => 
   assert.ok(inside > 1000 && distant > 0);
 });
 
-test("closely spaced idle waves stay curved, tilted, and slow; random mode stays independent", () => {
+test("wider idle waves stay curved, tilted, and slow; random mode stays independent", () => {
   const dot = { x: 150, y: 200, phase: 0, period: 4000 };
   const crest = (x, time = 0, near = 200) => {
     let bestY = 0, maximum = 0;
@@ -61,22 +61,23 @@ test("closely spaced idle waves stay curved, tilted, and slow; random mode stays
   const later = crest(648, 1000, rows[2]);
   assert.ok(later - rows[2] > 10 && later - rows[2] < 60, "the wave continues to move slowly");
   const column = Array.from({ length: 900 }, (_, y) => idlePulse({ ...dot, x: 648, y }, 0, true, 1440, 900));
-  assert.ok(column.filter((value, i) => value > 0.999 && value > column[i - 1] && value >= column[i + 1]).length >= 2, "several waves are visible together instead of waiting for one to cross the entire viewport");
-  assert.ok(idlePulse({ ...dot, x: 648, y: rows[2] }, 10000, true, 1440, 900) > 0.999, "the next crest arrives after ten seconds at the same slow speed");
-  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 5000, true, 1440, 900), 0, "adjacent waves retain a clear trough");
+  assert.ok(column.filter((value, i) => value > 0.999 && value > column[i - 1] && value >= column[i + 1]).length >= 2, "the wider waves still repeat across the viewport");
+  assert.ok(idlePulse({ ...dot, x: 648, y: rows[2] }, 17000, true, 1440, 900) > 0.999, "the next crest takes 1.7 times longer at the same 28 px/s speed");
+  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 10000, true, 1440, 900), 0, "the old ten-second crest is now between waves");
+  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 8500, true, 1440, 900), 0, "adjacent waves retain a clear trough");
   assert.notEqual(idlePulse(dot, 0, false, 1440, 900), idlePulse({ ...dot, phase: 2 }, 0, false, 1440, 900));
 });
 
 test("portrait dots have a short dim interval and stay bright for most of each cycle", () => {
   const dot = { phase: 0, period: 4000 };
-  const values = Array.from({ length: 1000 }, (_, i) => portraitPulse(dot, i * 8));
+  const values = Array.from({ length: 1000 }, (_, i) => portraitPulse(dot, i * 32));
   assert.ok(Math.min(...values) >= 0.34 / 0.82 - 1e-8 && Math.min(...values) < 0.5);
   assert.equal(Math.max(...values), 1);
   assert.ok(values.filter(value => value === 1).length >= 850);
   assert.ok(values.filter(value => value < 0.6 / 0.82).length < 100);
-  assert.equal(portraitPulse(dot, 2000), 1, "the old dim point is now in the long bright interval");
-  assert.ok(portraitPulse(dot, 4000) < 0.5, "one cycle now takes eight seconds");
-  assert.equal(portraitPulse(dot, 8000), 1);
+  assert.equal(portraitPulse(dot, 4000), 1, "the previous dim point is now in the long bright interval");
+  assert.ok(portraitPulse(dot, 16000) < 0.5, "the cycle is four times the previous eight seconds");
+  assert.equal(portraitPulse(dot, 32000), 1);
 });
 
 const photoFixture = () => {

@@ -60,11 +60,11 @@ export function createDots(width: number, height: number, bounds: Bounds): Dot[]
   return dots;
 }
 
-/** Curved waves drift diagonally at 28 px/s, with crests 280 px apart. */
+/** Curved waves drift diagonally at 28 px/s, with crests 476 px apart. */
 export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth: number, viewportHeight: number): number {
   if (!sweep) return (1 + Math.sin(time / dot.period * Math.PI * 2 + dot.phase)) / 2;
   const halfWidth = 120;
-  const spacing = 280;
+  const spacing = 476;
   const angle = Math.PI / 5, sine = Math.sin(angle), cosine = Math.cos(angle);
   const amplitude = Math.min(96, Math.max(48, Math.min(viewportWidth, viewportHeight) * 0.1));
   const wavelength = Math.max(600, Math.min(viewportWidth, viewportHeight) * 1.5);
@@ -78,9 +78,9 @@ export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth:
   return ((1 + Math.cos(distance / halfWidth * Math.PI)) / 2) ** 2;
 }
 
-/** Slow portrait twinkles retain a short dim interval and leave idle waves alone. */
+/** Portrait twinkles take 20.8–43.2 seconds, retaining a short dim interval. */
 export function portraitPulse(dot: Dot, time: number): number {
-  const phase = (time / (dot.period * 2) + dot.phase / (Math.PI * 2)) % 1;
+  const phase = (time / (dot.period * 8) + dot.phase / (Math.PI * 2)) % 1;
   const dip = Math.max(0, 1 - Math.abs(phase - 0.5) / 0.07);
   return 1 - (0.48 / 0.82) * dip * dip * (3 - 2 * dip);
 }
