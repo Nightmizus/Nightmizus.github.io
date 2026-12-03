@@ -107,7 +107,7 @@ a {
 
 .introduction {
   display: grid;
-  grid-template-columns: 30vw min(40vw, 560px) minmax(0, 1fr);
+  grid-template-columns: 8vw min(32vw, 460px) minmax(0, 1fr);
   align-items: center;
   min-height: 100vh;
   min-height: 100svh;
@@ -247,14 +247,6 @@ a {
 }
 
 @media (max-width: 800px) {
-  .introduction {
-    grid-template-columns: 24px minmax(0, 1fr) 24px;
-  }
-
-  .introduction-copy {
-    grid-column: 2;
-  }
-
   .introduction-space {
     display: none;
   }
