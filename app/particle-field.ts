@@ -237,3 +237,83 @@ export function dotPosition(dot: Dot, progress: number): { x: number; y: number;
   const arc = Math.sin(Math.PI * amount) * dot.bend;
   return { x: dot.x + (dot.targetX - dot.x) * amount + arc, y: dot.y + (dot.targetY - dot.y) * amount - arc * 0.4, amount };
 }
+
+// Image mode has its own fixed CSS-pixel lattice. Particle supply never changes
+// its pitch, the background grid, or the original contour's target positions.
+export const PHOTO_SPACING = 3.2;
+export type PhotoSample = { size: number; luminance: Float32Array; coverage: Float32Array };
+export type PhotoDot = Dot & { darkOpacity: number; lightOpacity: number };
+
+export function samplePhoto(pixels: Uint8ClampedArray, mask: Uint8ClampedArray, size: number): PhotoSample {
+  const luminance = new Float32Array(size * size), coverage = new Float32Array(size * size);
+  for (let i = 0; i < luminance.length; i++) {
+    luminance[i] = (pixels[i * 4] * 0.2126 + pixels[i * 4 + 1] * 0.7152 + pixels[i * 4 + 2] * 0.0722) / 255;
+    coverage[i] = mask[i * 4] / 255 * pixels[i * 4 + 3] / 255;
+  }
+  return { size, luminance, coverage };
+}
+
+/** Preserve the contour dots; append only the missing image dots, offscreen. */
+export function createPhotoDots(dots: Dot[], photo: PhotoSample, bounds: Bounds, width: number, height: number): PhotoDot[] {
+  const targets: { x: number; y: number; darkOpacity: number; lightOpacity: number }[] = [];
+  const read = (values: Float32Array, x: number, y: number) => {
+    const px = Math.max(0, Math.min(photo.size - 1, x * photo.size - 0.5));
+    const py = Math.max(0, Math.min(photo.size - 1, y * photo.size - 0.5));
+    const x0 = Math.floor(px), y0 = Math.floor(py), x1 = Math.min(photo.size - 1, x0 + 1), y1 = Math.min(photo.size - 1, y0 + 1);
+    const top = values[y0 * photo.size + x0] * (1 - px + x0) + values[y0 * photo.size + x1] * (px - x0);
+    const bottom = values[y1 * photo.size + x0] * (1 - px + x0) + values[y1 * photo.size + x1] * (px - x0);
+    return top * (1 - py + y0) + bottom * (py - y0);
+  };
+  for (let y = PHOTO_SPACING / 2; y < bounds.size; y += PHOTO_SPACING) {
+    for (let x = PHOTO_SPACING / 2; x < bounds.size; x += PHOTO_SPACING) {
+      const u = x / bounds.size, v = y / bounds.size;
+      const coverage = read(photo.coverage, u, v);
+      if (coverage < 0.5) continue;
+      const luminance = read(photo.luminance, u, v);
+      targets.push({ x: bounds.x + x, y: bounds.y + y, darkOpacity: coverage * luminance ** 1.5, lightOpacity: coverage * (1 - luminance) ** 0.7 });
+    }
+  }
+  const result: PhotoDot[] = dots.map(dot => ({ ...dot, selected: false, targetX: dot.x, targetY: dot.y, darkOpacity: 0, lightOpacity: 0 }));
+  // Use the same continuous distance falloff to leave distant background dots.
+  // Existing contour particles get priority so they can morph into the image.
+  const available = dots.map((dot, index) => ({ dot, index }))
+    .filter(({ dot }) => dot.selected || dot.choice < participation(dot.x, dot.y, bounds, bounds.size * 2))
+    .sort((a, b) => Number(b.dot.selected) - Number(a.dot.selected) || a.dot.choice - b.dot.choice)
+    .slice(0, targets.length);
+  const sources = available.map(({ index }) => index);
+  const deficit = targets.length - sources.length;
+  for (let i = 0; i < deficit; i++) {
+    const seed = i + 1000003;
+    const edge = Math.floor(hash(seed) * 4), along = hash(seed + 1);
+    const margin = 32 + hash(seed + 2) * Math.max(width, height) * 0.35;
+    const x = edge === 0 ? -margin : edge === 1 ? width + margin : along * width;
+    const y = edge === 2 ? -margin : edge === 3 ? height + margin : along * height;
+    sources.push(result.length);
+    result.push({
+      x, y, targetX: x, targetY: y,
+      phase: hash(seed + 3) * Math.PI * 2, period: 2600 + hash(seed + 7) * 2800,
+      peak: 0.25 + hash(seed + 11) * 0.19, choice: hash(seed + 19),
+      selected: false, opacity: 0.82, darkOpacity: 0, lightOpacity: 0,
+      delay: hash(seed + 17) * 0.18, bend: (hash(seed + 23) - 0.5) * bounds.size * 0.12,
+    });
+  }
+  const sourceOrder = (index: number) => {
+    const dot = dots[index];
+    const x = dot?.selected ? dot.targetX : result[index].x;
+    const y = dot?.selected ? dot.targetY : result[index].y;
+    // Include the offscreen perimeter in the ordering, rather than clamping it
+    // to the portrait rectangle and funneling all new particles to one corner.
+    return spatialOrder((x + width * 0.4) / (width * 1.8), (y + height * 0.6) / (height * 2.2));
+  };
+  sources.sort((a, b) => sourceOrder(a) - sourceOrder(b));
+  targets.sort((a, b) => spatialOrder((a.x - bounds.x) / bounds.size, (a.y - bounds.y) / bounds.size) - spatialOrder((b.x - bounds.x) / bounds.size, (b.y - bounds.y) / bounds.size));
+  sources.forEach((index, i) => {
+    const dot = result[index], target = targets[i];
+    dot.selected = true;
+    dot.targetX = target.x;
+    dot.targetY = target.y;
+    dot.darkOpacity = target.darkOpacity;
+    dot.lightOpacity = target.lightOpacity;
+  });
+  return result;
+}

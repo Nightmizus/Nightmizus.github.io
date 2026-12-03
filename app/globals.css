@@ -99,6 +99,32 @@ a {
   user-select: none;
 }
 
+.portrait-debug {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  z-index: 1;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--muted);
+  font: 12px / 1.5 var(--mono);
+  cursor: pointer;
+}
+
+.portrait-debug:hover,
+.portrait-debug[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.portrait-debug:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .homepage :where(h1, h2, p, ul) {
   margin: 0;
 }

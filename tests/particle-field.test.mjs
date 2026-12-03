@@ -7,7 +7,7 @@ const source = await readFile(new URL("../app/particle-field.ts", import.meta.ur
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
 });
-const { assignAvatar, avatarBounds, contourAlpha, createDots, DOT_RADIUS, dotPosition, idlePulse, participation, sampleAvatar } =
+const { assignAvatar, avatarBounds, contourAlpha, createDots, createPhotoDots, DOT_RADIUS, dotPosition, idlePulse, participation, PHOTO_SPACING, sampleAvatar, samplePhoto } =
   await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 test("participation includes the whole portrait and falls smoothly with distance", () => {
@@ -189,4 +189,71 @@ test("changing opacity never changes particle selection, target geometry or spac
     const brightTime = ((1 - dot.phase / (Math.PI * 2)) % 1) * dot.period;
     assert.ok(Math.abs(contourAlpha(dot, brightTime) - dot.opacity) < 1e-8);
   }
+});
+
+const photoFixture = () => {
+  const size = 48;
+  const pixels = new Uint8ClampedArray(size * size * 4).fill(255);
+  const mask = new Uint8ClampedArray(pixels.length);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const index = (y * size + x) * 4;
+    pixels[index] = pixels[index + 1] = pixels[index + 2] = Math.round(x / (size - 1) * 255);
+    mask[index] = Math.hypot(x - size / 2, y - size / 2) < size * 0.4 ? 255 : 0;
+  }
+  return samplePhoto(pixels, mask, size);
+};
+
+test("image targets keep a fixed pitch and masked silhouette regardless of particle supply", () => {
+  const sample = photoFixture();
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    const bounds = avatarBounds(width, height);
+    const supplied = createDots(width, height, bounds);
+    const first = createPhotoDots(supplied, sample, bounds, width, height);
+    const empty = createPhotoDots([], sample, bounds, width, height);
+    const targets = dots => dots.filter(dot => dot.selected).map(({ targetX, targetY, darkOpacity, lightOpacity }) => ({ targetX, targetY, darkOpacity, lightOpacity })).sort((a, b) => a.targetX - b.targetX || a.targetY - b.targetY);
+    assert.deepEqual(targets(first), targets(empty), "a shortage adds particles instead of changing the image lattice");
+    assert.ok(first.length > supplied.length, "image needs supplemental dots");
+    for (const dot of first.filter(dot => dot.selected)) {
+      const col = (dot.targetX - bounds.x) / PHOTO_SPACING - 0.5;
+      const row = (dot.targetY - bounds.y) / PHOTO_SPACING - 0.5;
+      assert.ok(Math.abs(col - Math.round(col)) < 1e-8);
+      assert.ok(Math.abs(row - Math.round(row)) < 1e-8);
+      const u = (dot.targetX - bounds.x) / bounds.size, v = (dot.targetY - bounds.y) / bounds.size;
+      assert.ok(Math.hypot(u - 0.5, v - 0.5) < 0.43, "transparent corners never become a square portrait");
+      assert.ok(dot.darkOpacity >= 0 && dot.darkOpacity <= 1 && dot.lightOpacity >= 0 && dot.lightOpacity <= 1);
+    }
+  }
+});
+
+test("supplemental particles start outside, reach the image, and return outside without mutating contours", () => {
+  const width = 390, height = 844, bounds = avatarBounds(width, height);
+  const dots = createDots(width, height, bounds);
+  assignAvatar(dots, { length: 1, segments: [{ x1: 0, y1: 0.5, x2: 1, y2: 0.5, length: 1, opacity: 0.6 }] }, bounds);
+  const original = structuredClone(dots);
+  const result = createPhotoDots(dots, photoFixture(), bounds, width, height);
+  assert.deepEqual(dots, original, "image mode cannot change any contour particle");
+  for (const [i, dot] of result.entries()) {
+    if (i < dots.length) {
+      assert.equal(dot.x, dots[i].x);
+      assert.equal(dot.y, dots[i].y);
+    } else {
+      assert.ok(dot.x < 0 || dot.y < 0 || dot.x > width || dot.y > height);
+      assert.equal(dot.selected, true);
+      const home = dotPosition(dot, 0), formed = dotPosition(dot, 1);
+      assert.equal(home.x, dot.x); assert.equal(home.y, dot.y);
+      assert.ok(Math.abs(formed.x - dot.targetX) < 1e-8 && Math.abs(formed.y - dot.targetY) < 1e-8);
+    }
+  }
+  assert.deepEqual(createPhotoDots(dots, photoFixture(), bounds, width, height), result, "repeated toggles do not accumulate particles");
+});
+
+test("image mode uses luminance only for opacity, retaining both pale and dark foreground", () => {
+  const sample = photoFixture(), bounds = { x: 0, y: 0, size: 160 };
+  const dots = createPhotoDots([], sample, bounds, 400, 400);
+  const left = dots.filter(dot => dot.targetX < 60), right = dots.filter(dot => dot.targetX > 100);
+  const mean = (dots, field) => dots.reduce((sum, dot) => sum + dot[field], 0) / dots.length;
+  assert.ok(mean(left, "lightOpacity") > mean(right, "lightOpacity"));
+  assert.ok(mean(left, "darkOpacity") < mean(right, "darkOpacity"));
+  const blank = { ...sample, coverage: new Float32Array(sample.size * sample.size) };
+  assert.deepEqual(createPhotoDots([], blank, bounds, 400, 400), []);
 });
