@@ -99,47 +99,6 @@ a {
   user-select: none;
 }
 
-.dot-controls {
-  position: absolute;
-  top: calc(100svh - 80px);
-  right: 8vw;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: 84vw;
-  align-items: center;
-  gap: 12px;
-}
-
-.avatar-test-button {
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--bg);
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.avatar-test-button:hover,
-.avatar-test-button[aria-pressed="true"] {
-  border-color: var(--line-strong);
-  color: var(--text);
-}
-
-.avatar-test-button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-
-.avatar-error {
-  max-width: 160px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .homepage :where(h1, h2, p, ul) {
   margin: 0;
 }

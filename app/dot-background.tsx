@@ -1,16 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { assignAvatar, avatarBounds, contourAlpha, createDots, DOT_RADIUS, dotPosition, idlePulse, sampleAvatar, type AvatarSample, type Dot } from "./particle-field";
 
 export default function DotBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const toggleRef = useRef<(active: boolean) => void>(() => {});
-  const sweepRef = useRef(true);
-  const repaintRef = useRef<() => void>(() => {});
-  const [active, setActive] = useState(false);
-  const [sweep, setSweep] = useState(true);
-  const [imageState, setImageState] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -31,7 +25,7 @@ export default function DotBackground() {
       const amount = progress * scrollFade;
       for (const dot of dots) {
         const position = dotPosition(dot, amount);
-        const pulse = idlePulse(dot, motion.matches ? 0 : time, sweepRef.current, width, height);
+        const pulse = idlePulse(dot, motion.matches ? 0 : time, true, width, height);
         const baseAlpha = 0.09 + pulse * (dot.peak - 0.09);
         const portraitAlpha = motion.matches ? dot.opacity : contourAlpha(dot, time);
         context.globalAlpha = baseAlpha + (portraitAlpha - baseAlpha) * position.amount;
@@ -83,8 +77,6 @@ export default function DotBackground() {
       if (document.hidden) { cancelAnimationFrame(frame); frame = 0; }
       else start();
     };
-    toggleRef.current = (assembled) => { target = assembled ? 1 : 0; start(); };
-    repaintRef.current = start;
     resize();
 
     const image = new Image();
@@ -100,11 +92,13 @@ export default function DotBackground() {
         avatar = sampleAvatar(sourceContext.getImageData(0, 0, 256, 256).data, 256, { x: 0.50, y: 0.585, radiusX: 0.17, radiusY: 0.115 });
         if (!avatar.segments.length) throw new Error("Avatar has no contours");
         assignAvatar(dots, avatar, avatarBounds(width, height));
-        setImageState("ready");
+        target = 1;
         start();
-      } catch { setImageState("error"); }
+      } catch {
+        // Keep the background waves if the decorative portrait cannot be read.
+        avatar = undefined;
+      }
     };
-    image.onerror = () => { if (!disposed) setImageState("error"); };
     image.src = "/mizu-avatar.jpg";
 
     window.addEventListener("resize", resize);
@@ -116,9 +110,6 @@ export default function DotBackground() {
       disposed = true;
       cancelAnimationFrame(frame);
       image.onload = null;
-      image.onerror = null;
-      toggleRef.current = () => {};
-      repaintRef.current = () => {};
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", scroll);
       document.removeEventListener("visibilitychange", visibility);
@@ -127,42 +118,5 @@ export default function DotBackground() {
     };
   }, []);
 
-  return (
-    <>
-      <canvas ref={canvasRef} className="dot-background" id="avatar-dots" aria-hidden="true" />
-      <div className="dot-controls">
-        <button
-          type="button"
-          className="avatar-test-button"
-          aria-pressed={!sweep}
-          aria-controls="avatar-dots"
-          onClick={() => {
-            const next = !sweep;
-            setSweep(next);
-            sweepRef.current = next;
-            repaintRef.current();
-          }}
-        >
-          {sweep ? "Test random twinkle" : "Restore sweep"}
-        </button>
-        <button
-          type="button"
-          className="avatar-test-button"
-          aria-pressed={active}
-          aria-controls="avatar-dots"
-          disabled={imageState !== "ready"}
-          onClick={() => {
-            const next = !active;
-            setActive(next);
-            toggleRef.current(next);
-          }}
-        >
-          {imageState === "loading" ? "Loading avatar…" : active ? "Reset dots" : "Test avatar"}
-        </button>
-        <span role="status" className={imageState === "error" ? "avatar-error" : "sr-only"}>
-          {imageState === "error" ? "Avatar could not be loaded. Reload to try again." : active ? "The background dots are tracing my avatar's contours." : sweep ? "Slow sweep is active." : "Random twinkle is active."}
-        </span>
-      </div>
-    </>
-  );
+  return <canvas ref={canvasRef} className="dot-background" id="avatar-dots" aria-hidden="true" />;
 }
