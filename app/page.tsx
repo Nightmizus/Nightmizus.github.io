@@ -52,9 +52,9 @@ const projects = [
 ];
 
 const friends = [
-  { name: "Groovin", href: "https://groovin.cn", description: "groovin.cn" },
-  { name: "Echomirix", href: "https://echomirix.top", description: "echomirix.top" },
-  { name: "Ruixiuzhang", href: "https://ruixiuzhang.com", description: "ruixiuzhang.com" },
+  { name: "Groovin", href: "https://groovin.cn" },
+  { name: "Echomirix", href: "https://echomirix.top" },
+  { name: "Ruixiuzhang", href: "https://ruixiuzhang.com" },
 ];
 
 type TextLink = {
@@ -103,10 +103,6 @@ export default function Home() {
               <LinkList items={projects} />
             </section>
 
-            <section id="friends" aria-labelledby="friends-title">
-              <h2 id="friends-title">Friends</h2>
-              <LinkList items={friends} />
-            </section>
           </div>
 
           <section className="connect" aria-labelledby="connect-title">
@@ -119,8 +115,18 @@ export default function Home() {
           </section>
 
           <footer className="homepage-footer">
-            <span>© 2026 Mizusumi</span>
-            <a href="https://github.com/Nightmizus/Nightmizus.github.io">Source code</a>
+            <section className="footer-friends" id="friends" aria-labelledby="friends-title">
+              <h2 id="friends-title">Friends</h2>
+              <ul>
+                {friends.map((friend) => (
+                  <li key={friend.name}><a href={friend.href}>{friend.name}</a></li>
+                ))}
+              </ul>
+            </section>
+            <div className="footer-meta">
+              <span>© 2026 Mizusumi</span>
+              <a href="https://github.com/Nightmizus/Nightmizus.github.io">Source code</a>
+            </div>
           </footer>
         </div>
       </main>
