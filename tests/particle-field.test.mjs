@@ -134,16 +134,37 @@ test("blank or transparent images produce no contours and leave dots alone", () 
   }
 });
 
-test("a single straight idle band moves slowly down the screen; random mode stays independent", () => {
+test("the idle wave is curved, tilted, and slow; random mode stays independent", () => {
   const dot = { x: 150, y: 200, phase: 0, period: 4000 };
-  assert.equal(idlePulse(dot, 0, true, 800), 1);
-  assert.equal(idlePulse({ ...dot, x: 1400, phase: 2 }, 0, true, 800), 1, "all columns share the same horizontal wavefront");
-  assert.ok(idlePulse(dot, 1000, true, 800) > 0.7, "the band moves gently over one second");
-  assert.equal(idlePulse({ ...dot, y: 424 }, 8000, true, 800), 1, "the crest moves down 224 pixels over eight seconds");
-  assert.equal(idlePulse(dot, 8000, true, 800), 0, "no repeated wave crests remain behind the band");
-  assert.equal(idlePulse({ ...dot, y: 600 }, 0, true, 800), 0);
-  assert.ok(Math.abs(idlePulse(dot, 1040 / 0.028, true, 800) - 1) < 1e-8, "the single band loops after clearing the viewport");
-  assert.notEqual(idlePulse(dot, 0, false, 800), idlePulse({ ...dot, phase: 2 }, 0, false, 800));
+  const crest = (x, time = 0) => {
+    let bestY = 0, maximum = 0;
+    for (let y = 0; y < 900; y++) {
+      const pulse = idlePulse({ ...dot, x, y }, time, true, 1440, 900);
+      if (pulse > maximum) { maximum = pulse; bestY = y; }
+    }
+    assert.ok(maximum > 0.999);
+    return bestY;
+  };
+  const rows = [216, 432, 648, 864, 1080].map(x => crest(x));
+  assert.ok(rows[4] - rows[0] > 200, "the wave crosses the viewport diagonally");
+  assert.ok(rows.some((y, i) => Math.abs(y - (rows[0] + (rows[4] - rows[0]) * i / 4)) > 30), "the crest visibly bends rather than following a straight line");
+  const later = crest(648, 1000);
+  assert.ok(later - rows[2] > 10 && later - rows[2] < 60, "the wave continues to move slowly");
+  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 8000, true, 1440, 900), 0, "only one wave passes each point");
+  assert.notEqual(idlePulse(dot, 0, false, 1440, 900), idlePulse({ ...dot, phase: 2 }, 0, false, 1440, 900));
+});
+
+test("visual emphasis changes density and opacity without extracting extra facial strokes", () => {
+  const size = 64, pixels = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (let y = 12; y < 52; y++) for (let x = 12; x < 52; x++) {
+    const value = y >= 31 && y <= 32 && x >= 27 && x < 37 ? 24 : 0;
+    const index = (y * size + x) * 4;
+    pixels[index] = pixels[index + 1] = pixels[index + 2] = value;
+  }
+  const plain = sampleAvatar(pixels, size);
+  const emphasized = sampleAvatar(pixels, size, { x: 0.5, y: 0.5, radiusX: 0.2, radiusY: 0.2 });
+  const geometry = avatar => avatar.segments.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2]);
+  assert.deepEqual(geometry(emphasized), geometry(plain));
 });
 
 test("important contours receive more dots and brighter base opacity than secondary lines", () => {

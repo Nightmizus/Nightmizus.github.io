@@ -31,7 +31,7 @@ export default function DotBackground() {
       const amount = progress * scrollFade;
       for (const dot of dots) {
         const position = dotPosition(dot, amount);
-        const pulse = idlePulse(dot, motion.matches ? 0 : time, sweepRef.current, height);
+        const pulse = idlePulse(dot, motion.matches ? 0 : time, sweepRef.current, width, height);
         const baseAlpha = 0.09 + pulse * (dot.peak - 0.09);
         const portraitAlpha = motion.matches ? dot.opacity : contourAlpha(dot, time);
         context.globalAlpha = baseAlpha + (portraitAlpha - baseAlpha) * position.amount;

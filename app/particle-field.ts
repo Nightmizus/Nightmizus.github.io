@@ -121,11 +121,11 @@ export function sampleAvatar(pixels: Uint8ClampedArray, size: number, focus?: Po
   const offsets = [1, size + 1, size, size - 1];
   for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
     const i = y * size + x, step = offsets[direction[i]], strength = magnitude[i];
-    if (strength >= low * (1 - focusEmphasis[i] * 0.8) && strength >= magnitude[i - step] && strength > magnitude[i + step]) thin[i] = strength;
+    if (strength >= low && strength >= magnitude[i - step] && strength > magnitude[i + step]) thin[i] = strength;
   }
   const visited = new Uint8Array(count), edges = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
-    if (visited[i] || thin[i] < high * (1 - focusEmphasis[i] * 0.8)) continue;
+    if (visited[i] || thin[i] < high) continue;
     const component = [i];
     visited[i] = 1;
     for (let head = 0; head < component.length; head++) {
@@ -136,8 +136,7 @@ export function sampleAvatar(pixels: Uint8ClampedArray, size: number, focus?: Po
         if (!visited[next] && thin[next] > 0) { visited[next] = 1; component.push(next); }
       }
     }
-    // Small, faint facial strokes (especially the mouth) are meaningful details.
-    if (component.length >= (focusEmphasis[i] > 0.5 ? 3 : 6)) for (const index of component) edges[index] = 1;
+    if (component.length >= 6) for (const index of component) edges[index] = 1;
   }
   // Dense local texture recedes so the face and silhouette can read first.
   const stride = size + 1, integral = new Uint32Array(stride * stride);
@@ -255,12 +254,21 @@ export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds):
   });
 }
 
-/** One horizontal light band sweeps downward at 28 px/s and loops offscreen. */
-export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportHeight: number): number {
+/** One curved, tilted wave drifts diagonally at 28 px/s and loops offscreen. */
+export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth: number, viewportHeight: number): number {
   if (!sweep) return (1 + Math.sin(time / dot.period * Math.PI * 2 + dot.phase)) / 2;
   const halfWidth = 120;
-  const centerY = (viewportHeight * 0.25 + time * 0.028 + halfWidth) % (viewportHeight + halfWidth * 2) - halfWidth;
-  const distance = Math.abs(dot.y - centerY);
+  const angle = Math.PI / 5, sine = Math.sin(angle), cosine = Math.cos(angle);
+  const amplitude = Math.min(96, Math.max(48, Math.min(viewportWidth, viewportHeight) * 0.1));
+  const wavelength = Math.max(600, Math.min(viewportWidth, viewportHeight) * 1.5);
+  const along = dot.x * cosine + dot.y * sine;
+  const across = -dot.x * sine + dot.y * cosine;
+  const curve = amplitude * Math.sin(along / wavelength * Math.PI * 2);
+  const minimum = -viewportWidth * sine - amplitude - halfWidth;
+  const maximum = viewportHeight * cosine + amplitude + halfWidth;
+  const span = maximum - minimum;
+  const center = minimum + (span / 2 + time * 0.028) % span;
+  const distance = Math.abs(across - curve - center);
   if (distance >= halfWidth) return 0;
   return ((1 + Math.cos(distance / halfWidth * Math.PI)) / 2) ** 2;
 }
