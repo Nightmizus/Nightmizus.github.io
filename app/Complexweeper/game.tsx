@@ -21,19 +21,19 @@ type Status = "ready" | "playing" | "won" | "lost";
 const BESTS_KEY = "complexweeper:bests-v2";
 
 const FLAG_COLORS: Record<number, string> = {
-  1: "#ff7a7a",
-  2: "#8fb8ff",
-  3: "#7ad88f",
-  4: "#c89bff",
+  1: "var(--flag-1)",
+  2: "var(--flag-2)",
+  3: "var(--flag-3)",
+  4: "var(--flag-4)",
 };
 
 function valueColor(value: CellValue): string {
   const n = displayN(value);
-  if (n === 0) return "#e2c07f";
-  if (n <= 2) return "#8fb8ff";
-  if (n <= 5) return "#7ad88f";
-  if (n <= 10) return "#ff7a7a";
-  return "#c89bff";
+  if (n === 0) return "var(--flag-4)";
+  if (n <= 2) return "var(--flag-1)";
+  if (n <= 5) return "var(--flag-2)";
+  if (n <= 10) return "var(--flag-3)";
+  return "var(--text)";
 }
 
 function formatLed(value: number): string {
@@ -94,7 +94,7 @@ export default function Game() {
         const raw = window.localStorage.getItem(BESTS_KEY);
         if (raw !== null) setBests(JSON.parse(raw) as Record<string, number>);
       } catch {
-        // localStorage 不可用时忽略
+        // Ignore unavailable local storage.
       }
     }, 0);
     return () => clearTimeout(timer);
@@ -119,7 +119,7 @@ export default function Game() {
           try {
             window.localStorage.setItem(BESTS_KEY, JSON.stringify(updated));
           } catch {
-            // localStorage 不可用时忽略
+            // Ignore unavailable local storage.
           }
           return updated;
         });
@@ -181,29 +181,29 @@ export default function Game() {
     const h = Number.parseInt(formH, 10);
     const m = formM.map((s) => Number.parseInt(s, 10));
     if (Number.isNaN(w) || Number.isNaN(h) || m.some(Number.isNaN)) {
-      setFormError("请输入整数");
+      setFormError("Enter whole numbers for the board and mine counts.");
       return;
     }
     if (w < 1 || h < 1 || w > 64 || h > 64) {
-      setFormError("宽和高需在 1–64 之间");
+      setFormError("Width and height must be between 1 and 64.");
       return;
     }
     if (m.some((v) => v < 0)) {
-      setFormError("雷数不能为负");
+      setFormError("Mine counts cannot be negative.");
       return;
     }
     const total = m[0] + m[1] + m[2] + m[3];
     if (total === 0) {
-      setFormError("雷数总和不能为 0");
+      setFormError("Add at least one mine.");
       return;
     }
     if (total > w * h - 9) {
-      setFormError("雷太多：总和需 ≤ 宽×高−9");
+      setFormError("Too many mines. Leave at least nine safe cells.");
       return;
     }
     const custom: Difficulty = {
       id: "custom",
-      label: "自定义",
+      label: "Custom",
       width: w,
       height: h,
       mines: m as MineCounts,
@@ -230,7 +230,7 @@ export default function Game() {
     if (cell.flag > 0) flagCounts[cell.flag - 1] += 1;
   }
 
-  const face = status === "lost" ? "😵" : status === "won" ? "😎" : "🙂";
+  const face = status === "lost" ? "×" : status === "won" ? "✓" : "↻";
   const size = cellSizeFor(width);
   const fontSize = Math.max(9, Math.round(size * 0.34));
   const best = bests[bestKey];
@@ -239,7 +239,7 @@ export default function Game() {
 
   return (
     <section className="flex flex-col items-center gap-5">
-      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="难度选择">
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Difficulty">
         {DIFFICULTIES.map((d) => (
           <button
             key={d.id}
@@ -271,7 +271,7 @@ export default function Game() {
               : "border-(--line-strong) bg-(--panel) text-(--text-faint) hover:text-(--text-muted)"
           }`}
         >
-          自定义
+          Custom
         </button>
       </div>
 
@@ -279,7 +279,7 @@ export default function Game() {
         <div className="w-full max-w-xl rounded-xl border border-(--line) bg-(--panel) p-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <label className="flex flex-col gap-1 font-(--mono) text-[10px] tracking-widest text-(--text-faint)">
-              宽
+              Width
               <input
                 value={formW}
                 onChange={(e) => setFormW(e.target.value)}
@@ -288,7 +288,7 @@ export default function Game() {
               />
             </label>
             <label className="flex flex-col gap-1 font-(--mono) text-[10px] tracking-widest text-(--text-faint)">
-              高
+              Height
               <input
                 value={formH}
                 onChange={(e) => setFormH(e.target.value)}
@@ -302,7 +302,7 @@ export default function Game() {
                 className="flex flex-col gap-1 font-(--mono) text-[10px] tracking-widest"
                 style={{ color: FLAG_COLORS[f] }}
               >
-                {FLAG_LABELS[f]} 雷
+                {FLAG_LABELS[f]} mines
                 <input
                   value={formM[f - 1]}
                   onChange={(e) =>
@@ -328,17 +328,17 @@ export default function Game() {
               onClick={evenOut}
               className="cursor-pointer rounded-full border border-(--line-strong) px-3 py-1 font-(--mono) text-xs text-(--text-faint) hover:text-(--text-muted)"
             >
-              四种均分
+              Balance counts
             </button>
             <button
               type="button"
               onClick={applyCustom}
               className="cursor-pointer rounded-full border border-(--green) bg-(--green-glow) px-4 py-1 font-(--mono) text-xs text-(--green-soft)"
             >
-              开始游戏
+              Start game
             </button>
             {formError !== "" && (
-              <span className="font-(--mono) text-xs text-[#ff7a7a]">{formError}</span>
+              <span className="font-(--mono) text-xs text-(--text)">{formError}</span>
             )}
           </div>
         </div>
@@ -350,7 +350,7 @@ export default function Game() {
             <span
               key={f}
               className="font-(--mono) text-sm tabular-nums"
-              aria-label={`${FLAG_LABELS[f]} 雷剩余 ${difficulty.mines[f - 1] - flagCounts[f - 1]}`}
+              aria-label={`${FLAG_LABELS[f]} mines remaining: ${difficulty.mines[f - 1] - flagCounts[f - 1]}`}
             >
               <span style={{ color: FLAG_COLORS[f] }}>{FLAG_LABELS[f]}</span>{" "}
               <span className="text-(--text)">
@@ -362,15 +362,15 @@ export default function Game() {
         <button
           type="button"
           onClick={() => reset(difficulty)}
-          aria-label="重新开始"
-          title="重新开始"
+          aria-label="Restart game"
+          title="Restart game"
           className="cursor-pointer rounded-lg border border-(--line-strong) bg-(--panel2) px-2.5 py-1 text-lg leading-none"
         >
           <span aria-hidden>{face}</span>
         </button>
         <span
-          className="font-(--mono) text-lg tracking-[0.2em] text-[#ff6b6b]"
-          aria-label={`用时 ${time} 秒`}
+          className="font-(--mono) text-lg tracking-[0.2em] text-(--text)"
+          aria-label={`Elapsed time: ${time} seconds`}
         >
           {formatLed(time)}
         </span>
@@ -379,7 +379,7 @@ export default function Game() {
       <div className="max-w-full overflow-x-auto">
         <div
           role="grid"
-          aria-label={`${difficulty.label}棋盘`}
+          aria-label={`${difficulty.label} board`}
           className="grid gap-px rounded-lg border border-(--line-strong) bg-(--line-strong) p-px"
           style={{ gridTemplateColumns: `repeat(${width}, ${size}px)` }}
         >
@@ -388,11 +388,11 @@ export default function Game() {
             let label: string;
             if (cell.revealed) {
               if (cell.mine) {
-                content = index === exploded ? "💥" : "💣";
-                label = "地雷";
+                content = index === exploded ? "×" : "●";
+                label = "Mine";
               } else {
                 const text = valueText(cell.value);
-                label = text === "" ? "空白" : `模长 ${text}`;
+                label = text === "" ? "Empty" : `Magnitude ${text}`;
                 if (text !== "") {
                   content = (
                     <span className="font-bold" style={{ color: valueColor(cell.value) }}>
@@ -407,9 +407,9 @@ export default function Game() {
                   {FLAG_LABELS[cell.flag]}
                 </span>
               );
-              label = `旗帜 ${FLAG_LABELS[cell.flag]}`;
+              label = `Flag ${FLAG_LABELS[cell.flag]}`;
             } else {
-              label = "未翻开";
+              label = "Unrevealed";
             }
             return (
               <button
@@ -455,8 +455,8 @@ export default function Game() {
       </div>
 
       <p className="max-w-xl text-center font-(--mono) text-[10px] leading-relaxed tracking-wider text-(--text-faint)">
-        左键翻开 · 右键循环四种旗（+1→−1→+i→−i）· 点击已翻开数字：旗的复数和模长平方匹配时快开 · 触屏长按插旗
-        {best !== undefined && <span className="mt-1 block">本难度最佳 {best} 秒</span>}
+        Left-click to reveal · Right-click to cycle flags (+1 → −1 → +i → −i) · Click an open clue to reveal neighbors when the squared magnitude of adjacent flags matches · Long-press on touchscreens to flag
+        {best !== undefined && <span className="mt-1 block">Best on this difficulty: {best}s</span>}
       </p>
     </section>
   );

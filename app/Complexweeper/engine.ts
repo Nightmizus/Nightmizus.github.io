@@ -1,7 +1,7 @@
-/** 雷的四种复数类型：0=+1, 1=−1, 2=+i, 3=−i */
+/** Mine types: 0=+1, 1=−1, 2=+i, 3=−i. */
 export type MineType = 0 | 1 | 2 | 3;
 
-/** 旗帜：0=无, 1=+1, 2=−1, 3=+i, 4=−i */
+/** Flag types: 0=none, 1=+1, 2=−1, 3=+i, 4=−i. */
 export type FlagType = 0 | 1 | 2 | 3 | 4;
 
 export const MINE_VALUES: ReadonlyArray<{ re: number; im: number }> = [
@@ -11,7 +11,7 @@ export const MINE_VALUES: ReadonlyArray<{ re: number; im: number }> = [
   { re: 0, im: -1 },
 ];
 
-/** 旗型对应的复数值（0 为无旗） */
+/** Complex value of each flag (0 means no flag). */
 export const FLAG_VALUES: ReadonlyArray<{ re: number; im: number } | null> = [
   null,
   MINE_VALUES[0],
@@ -22,7 +22,7 @@ export const FLAG_VALUES: ReadonlyArray<{ re: number; im: number } | null> = [
 
 export const FLAG_LABELS = ["", "+1", "−1", "+i", "−i"] as const;
 
-/** 格子显示值：模长 |z| = k√n（n 无平方因子；k=0 表示抵消为 0），以及周围是否有雷 */
+/** Cell clue: magnitude |z| = k√n, plus whether any mines are nearby. */
 export type CellValue = { k: number; n: number; hasMineAround: boolean };
 
 export type Cell = {
@@ -44,9 +44,9 @@ export type Difficulty = {
 };
 
 export const DIFFICULTIES: Difficulty[] = [
-  { id: "easy", label: "初级", width: 9, height: 9, mines: [5, 5, 5, 5] },
-  { id: "medium", label: "中级", width: 16, height: 16, mines: [15, 15, 15, 15] },
-  { id: "hard", label: "高级", width: 30, height: 16, mines: [30, 30, 30, 30] },
+  { id: "easy", label: "Easy", width: 9, height: 9, mines: [5, 5, 5, 5] },
+  { id: "medium", label: "Medium", width: 16, height: 16, mines: [15, 15, 15, 15] },
+  { id: "hard", label: "Hard", width: 30, height: 16, mines: [30, 30, 30, 30] },
 ];
 
 const OFFSETS8: ReadonlyArray<readonly [number, number]> = [
@@ -77,7 +77,7 @@ export function emptyBoard(size: number): Cell[] {
   }));
 }
 
-/** 化简 N = k²·n（n 无平方因子）；N≤0 → k=0, n=0 */
+/** Simplify N = k²·n with n square-free. N≤0 gives k=0, n=0. */
 export function simplify(N: number): { k: number; n: number } {
   if (N <= 0) return { k: 0, n: 0 };
   for (let i = Math.floor(Math.sqrt(N)); i >= 2; i -= 1) {
@@ -86,12 +86,12 @@ export function simplify(N: number): { k: number; n: number } {
   return { k: 1, n: N };
 }
 
-/** 显示值的模长平方 N = k²·n */
+/** Squared magnitude of a displayed clue: N = k²·n. */
 export function displayN(value: CellValue): number {
   return value.k * value.k * value.n;
 }
 
-/** 显示文本：周围无雷→空白；抵消为 0→"0"；整数→"k"；k=1→"√n"；否则 "k√n" */
+/** Format clues as blank, 0, k, √n, or k√n. */
 export function valueText(value: CellValue): string {
   if (!value.hasMineAround) return "";
   if (value.k === 0) return "0";
@@ -100,7 +100,7 @@ export function valueText(value: CellValue): string {
   return `${value.k}√${value.n}`;
 }
 
-/** 计算每格的显示值：周围雷的复数和 z = a+bi，模长平方 N=a²+b² 化简为 k√n */
+/** Compute each clue from the magnitude of its neighboring complex-mine sum. */
 export function computeValues(cells: Cell[], width: number, height: number): Cell[] {
   return cells.map((cell, index) => {
     if (cell.mine) return cell;
@@ -121,8 +121,8 @@ export function computeValues(cells: Cell[], width: number, height: number): Cel
 
 
 /**
- * 布雷：首点 (safeIndex) 的 3×3 邻域保护（保证首点空白且能连片展开）；
- * 雷型按四种雷剩余数量轮盘随机分配。
+ * Place mines outside a protected 3×3 area around the first click.
+ * Randomize mine types while preserving their configured counts.
  */
 export function generateBoard(
   width: number,
@@ -162,8 +162,7 @@ export function generateBoard(
 }
 
 /**
- * 翻开格子。周围无雷（hasMineAround=false）时向八邻域连片展开；
- * 踩雷时只翻开踩中的那颗雷并返回 exploded 索引。
+ * Reveal a cell and expand nearby empty cells. On a mine, return its index.
  */
 export function revealCells(
   cells: Cell[],
@@ -194,7 +193,7 @@ export function revealCells(
   return { next, exploded: null };
 }
 
-/** 和弦判据：周围 8 格旗帜的复数和的模长平方 == 该格显示的 N（k²·n） */
+/** Check whether adjacent flags have a squared magnitude matching clue N. */
 export function matchCriterion(cells: Cell[], start: number, width: number, height: number): boolean {
   const cell = cells[start];
   if (!cell.revealed || cell.mine) return false;
@@ -209,7 +208,7 @@ export function matchCriterion(cells: Cell[], start: number, width: number, heig
   return sr * sr + si * si === displayN(cell.value);
 }
 
-/** 判据满足时翻开周围所有未插旗的格子（含连片展开） */
+/** If the clue matches, reveal unflagged neighbors and expand empty cells. */
 export function chordCells(
   cells: Cell[],
   start: number,

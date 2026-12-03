@@ -5,51 +5,49 @@ import Game from "./game";
 
 export const metadata: Metadata = {
   title: "Complexweeper",
-  description: "复扫雷——雷有 +1、−1、+i、−i 四种，线索是周围雷的复数和的模长 k√n。",
+  description:
+    "A minesweeper game with four complex-valued mines. Clues show the magnitude of their sum: k√n.",
 };
 
 const rules: ReactNode[] = [
   <>
-    雷有四种复数值：<span style={{ color: "#ff7a7a" }}>+1</span>、
-    <span style={{ color: "#8fb8ff" }}>−1</span>、
-    <span style={{ color: "#7ad88f" }}>+i</span>、
-    <span style={{ color: "#c89bff" }}>−i</span>
-    ；顶部四组计数器分别显示四种雷的剩余数量（雷数 − 旗数）
+    Mines have four complex values: <span>+1</span>, <span>−1</span>, <span>+i</span>, and <span>−i</span>.
+    The four counters show remaining mines of each type (mines minus flags).
   </>,
   <>
-    每格的线索 = 周围 8 格所有雷的<strong>复数之和的模长</strong> |z|，化简为 k√n：如
-    1+i → √2、2+2i → 2√2、3+0i → 3
+    Each clue shows the <strong>magnitude of the sum</strong> of adjacent mines, |z|, simplified to k√n.
+    For example: 1+i → √2, 2+2i → 2√2, and 3+0i → 3.
   </>,
-  <>周围没有雷 → 格子空白并自动连片展开</>,
+  <>Cells with no adjacent mines are blank and automatically reveal nearby empty cells.</>,
   <>
-    关键陷阱：周围有雷但复数和抵消为 0（如 +1 与 −1 相邻）→ 显示琥珀色的
-    <span style={{ color: "#e2c07f" }}> 0 </span>，不会展开，别当成安全格
+    A clue can show 0 when adjacent mines cancel out, such as +1 and −1. A zero does not expand,
+    so it is not a safe cell.
   </>,
-  <>右键循环插四种旗（+1 → −1 → +i → −i → 取消）；任何旗都阻止翻开</>,
+  <>Right-click to cycle flags (+1 → −1 → +i → −i → clear). Any flag prevents a cell from opening.</>,
   <>
-    点击已翻开的数字：当周围旗的复数和的模长平方 = 该格的 N=k²·n
-    时，一次翻开其余相邻格——旗型不必与真实雷型一致，模长对得上即可
+    Click an open clue to reveal its unflagged neighbors when the squared magnitude of adjacent flags
+    matches N = k²·n. Flags do not have to match the actual mine types.
   </>,
-  <>翻开所有非雷格获胜；第一次点击必安全（3×3 保护区）</>,
+  <>Reveal every safe cell to win. Your first click is safe; a 3×3 area is protected.</>,
 ];
 
-const diagram: { text: string; color?: string; center?: boolean }[] = [
+const diagram: { text: string; center?: boolean }[] = [
   { text: "" },
-  { text: "+1", color: "#ff7a7a" },
+  { text: "+1" },
   { text: "" },
   { text: "" },
-  { text: "√2", color: "#8fb8ff", center: true },
-  { text: "+i", color: "#7ad88f" },
+  { text: "√2", center: true },
+  { text: "+i" },
   { text: "" },
   { text: "" },
   { text: "" },
 ];
 
 const controls: [string, string][] = [
-  ["左键", "翻开格子；点击已翻开的数字可按判据快开"],
-  ["右键", "循环切换 +1 → −1 → +i → −i 四种旗帜（触屏为长按）"],
-  ["计数器", "顶部四组数字 = 四种雷各自的数量 − 对应旗数"],
-  ["计时", "从第一次翻开开始，各难度最佳成绩保存在本机浏览器"],
+  ["Left-click", "Reveal a cell, or click an open clue to check its neighbors."],
+  ["Right-click", "Cycle through +1, −1, +i, and −i flags. Long-press on touchscreens."],
+  ["Counters", "Show the remaining count for each mine type."],
+  ["Timer", "Starts on your first move. Best times are saved in this browser."],
 ];
 
 export default function ComplexweeperPage() {
@@ -57,11 +55,12 @@ export default function ComplexweeperPage() {
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <header className="mb-8">
         <p className="font-(--mono) text-[10px] tracking-[0.35em] text-(--text-faint)">
-          [ 复扫雷 · COMPLEXWEEPER ]
+          [ COMPLEXWEEPER ]
         </p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Complexweeper</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-(--text-muted)">
-          复数扫雷：雷分 +1、−1、+i、−i 四种，格子的线索是周围雷的复数和的模长 k√n。
+          A minesweeper game with four kinds of mines: +1, −1, +i, and −i. Each clue shows the
+          magnitude of their sum, simplified to k√n.
         </p>
       </header>
 
@@ -69,12 +68,9 @@ export default function ComplexweeperPage() {
         <Game />
       </main>
 
-
       <section className="mt-12 grid gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-(--line) bg-(--panel) p-5">
-          <h2 className="font-(--mono) text-[11px] tracking-[0.3em] text-(--green-soft)">
-            [ 规则 · RULES ]
-          </h2>
+          <h2 className="font-(--mono) text-[11px] tracking-[0.3em] text-(--green-soft)">RULES</h2>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-(--text-muted)">
             {rules.map((rule, index) => (
               <li key={index}>{rule}</li>
@@ -82,9 +78,7 @@ export default function ComplexweeperPage() {
           </ul>
         </div>
         <div className="rounded-xl border border-(--line) bg-(--panel) p-5">
-          <h2 className="font-(--mono) text-[11px] tracking-[0.3em] text-(--green-soft)">
-            [ 例 · EXAMPLE ]
-          </h2>
+          <h2 className="font-(--mono) text-[11px] tracking-[0.3em] text-(--green-soft)">EXAMPLE</h2>
           <div className="mt-4 flex items-center gap-6">
             <div
               className="grid gap-px rounded-md border border-(--line-strong) bg-(--line-strong) p-px"
@@ -97,29 +91,27 @@ export default function ComplexweeperPage() {
                   className={`flex items-center justify-center font-(--mono) text-sm font-bold ${
                     cell.center ? "border border-(--green)" : ""
                   } ${cell.center ? "bg-(--panel2)" : "bg-(--panel)"}`}
-                  style={{ width: 44, height: 44, color: cell.color }}
+                  style={{ width: 44, height: 44 }}
                 >
                   {cell.text}
                 </div>
               ))}
             </div>
             <p className="text-xs leading-relaxed text-(--text-muted)">
-              上 +1、右 +i
-              <br />→ 复数和 1+i
-              <br />→ 模长 √2
+              Above: +1. Right: +i.
+              <br />→ Sum: 1+i
+              <br />→ Magnitude: √2
               <br />
               <br />
-              若上 +1、下 −1 → 和为 0<br />→ 显示{" "}
-              <span style={{ color: "#e2c07f" }}>0</span>
+              Above: +1. Below: −1.
+              <br />→ Sum: 0
             </p>
           </div>
         </div>
       </section>
 
       <section className="mt-4 rounded-xl border border-(--line) bg-(--panel) p-5">
-        <h2 className="font-(--mono) text-[11px] tracking-[0.3em] text-(--green-soft)">
-          [ 操作 · CONTROLS ]
-        </h2>
+        <h2 className="font-(--mono) text-[11px] tracking-[0.3em] text-(--green-soft)">CONTROLS</h2>
         <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm text-(--text-muted) sm:grid-cols-2">
           {controls.map(([key, desc]) => (
             <div key={key} className="flex gap-3">
@@ -135,7 +127,7 @@ export default function ComplexweeperPage() {
           href="/"
           className="font-(--mono) text-xs tracking-widest text-(--text-faint) transition-colors hover:text-(--green-soft)"
         >
-          &lt;- 返回首页
+          &lt;- Home
         </Link>
       </footer>
     </div>
