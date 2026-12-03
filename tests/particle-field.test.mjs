@@ -7,7 +7,7 @@ const source = await readFile(new URL("../app/particle-field.ts", import.meta.ur
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
 });
-const { assignAvatar, avatarBounds, contourAlpha, createDots, createPhotoDots, DOT_RADIUS, dotPosition, idlePulse, participation, PHOTO_SPACING, sampleAvatar, samplePhoto } =
+const { avatarBounds, createDots, createPhotoDots, dotPosition, idlePulse, participation, PHOTO_SPACING, portraitPulse, samplePhoto } =
   await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 test("participation includes the whole portrait and falls smoothly with distance", () => {
@@ -39,100 +39,6 @@ test("every point inside is selected, and distant points remain at home", () => 
   assert.ok(inside > 1000 && distant > 0);
 });
 
-test("the same selected dots form the avatar and return to their exact origins", () => {
-  const bounds = avatarBounds(1024, 768);
-  const dots = createDots(1024, 768, bounds);
-  const origins = dots.map(dot => ({ x: dot.x, y: dot.y }));
-  const count = dots.length;
-  const avatar = {
-    length: 4,
-    segments: [
-      { x1: 0, y1: 0, x2: 1, y2: 0, length: 1 },
-      { x1: 1, y1: 0, x2: 1, y2: 1, length: 1 },
-      { x1: 1, y1: 1, x2: 0, y2: 1, length: 1 },
-      { x1: 0, y1: 1, x2: 0, y2: 0, length: 1 },
-    ],
-  };
-  assignAvatar(dots, avatar, bounds);
-  assert.equal(dots.length, count);
-  const targets = new Set();
-  dots.forEach((dot, index) => {
-    assert.deepEqual({ x: dot.x, y: dot.y }, origins[index]);
-    const home = dotPosition(dot, 0);
-    assert.equal(home.x, dot.x);
-    assert.equal(home.y, dot.y);
-    if (dot.selected) {
-      const formed = dotPosition(dot, 1);
-      assert.ok(Math.abs(formed.x - dot.targetX) < 1e-6);
-      assert.ok(Math.abs(formed.y - dot.targetY) < 1e-6);
-      assert.ok(formed.x >= bounds.x && formed.x <= bounds.x + bounds.size);
-      assert.ok(formed.y >= bounds.y && formed.y <= bounds.y + bounds.size);
-      const u = (formed.x - bounds.x) / bounds.size, v = (formed.y - bounds.y) / bounds.size;
-      assert.ok(Math.min(u, v, 1 - u, 1 - v) < 1e-6, "targets are on contour lines, never inside the shape");
-      targets.add(`${dot.targetX},${dot.targetY}`);
-    } else {
-      assert.deepEqual(dotPosition(dot, 0.5), home);
-      assert.deepEqual(dotPosition(dot, 1), home);
-    }
-  });
-  assert.equal(targets.size, dots.filter(dot => dot.selected).length);
-});
-
-test("contour extraction leaves both dark and light flat interiors empty", () => {
-  const size = 64;
-  for (const inverted of [false, true]) {
-    const pixels = new Uint8ClampedArray(size * size * 4).fill(255);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const inside = x >= 16 && x < 48 && y >= 16 && y < 48;
-      const value = inside !== inverted ? 0 : 255;
-      const index = (y * size + x) * 4;
-      pixels[index] = pixels[index + 1] = pixels[index + 2] = value;
-    }
-    const avatar = sampleAvatar(pixels, size);
-    assert.ok(avatar.segments.length > 100);
-    for (const segment of avatar.segments) {
-      for (const [x, y] of [[segment.x1 * size, segment.y1 * size], [segment.x2 * size, segment.y2 * size]]) {
-        assert.ok(Math.min(Math.abs(x - 16), Math.abs(x - 48), Math.abs(y - 16), Math.abs(y - 48)) < 2);
-      }
-    }
-    assert.ok(avatar.length > 1.8 && avatar.length < 2.2, "a single thin boundary, not a filled mask");
-  }
-});
-
-test("long contours recruit more nearby background dots without adding particles", () => {
-  const bounds = avatarBounds(1440, 900);
-  const dots = createDots(1440, 900, bounds);
-  const before = dots.filter(dot => dot.selected);
-  const oldCount = dots.filter(dot => dot.choice < participation(dot.x, dot.y, bounds, bounds.size * 0.85)).length;
-  assert.ok(before.length > oldCount, "the default gathering area is wider than the filled portrait's");
-  const segments = Array.from({ length: 32 }, (_, i) => ({ x1: 0, y1: (i + 0.5) / 32, x2: 1, y2: (i + 0.5) / 32, length: 1 }));
-  const count = dots.length;
-  assignAvatar(dots, { segments, length: 32 }, bounds);
-  const after = dots.filter(dot => dot.selected);
-  assert.ok(after.length > before.length);
-  assert.ok(before.every(dot => dot.selected), "all originally participating dots still join");
-  assert.equal(dots.length, count);
-  const available = dots.filter(dot => dot.choice < participation(dot.x, dot.y, bounds, bounds.size * 2)).length;
-  assert.ok(after.length >= Math.min(available, Math.ceil(32 * bounds.size / (DOT_RADIUS * 2 + 0.7))));
-  assert.ok(after.length < count, "distant background dots remain when the contour needs more than nearby dots can supply");
-  for (const dot of after) {
-    const row = (dot.targetY - bounds.y) / bounds.size * 32 - 0.5;
-    assert.ok(Math.abs(row - Math.round(row)) < 1e-8);
-  }
-});
-
-test("blank or transparent images produce no contours and leave dots alone", () => {
-  for (const value of [0, 255]) {
-    const pixels = new Uint8ClampedArray(32 * 32 * 4).fill(value);
-    const avatar = sampleAvatar(pixels, 32);
-    assert.deepEqual(avatar, { segments: [], length: 0 });
-    const bounds = avatarBounds(1024, 768), dots = createDots(1024, 768, bounds);
-    const before = structuredClone(dots);
-    assignAvatar(dots, avatar, bounds);
-    assert.deepEqual(dots, before);
-  }
-});
-
 test("closely spaced idle waves stay curved, tilted, and slow; random mode stays independent", () => {
   const dot = { x: 150, y: 200, phase: 0, period: 4000 };
   const crest = (x, time = 0, near = 200) => {
@@ -161,34 +67,13 @@ test("closely spaced idle waves stay curved, tilted, and slow; random mode stays
   assert.notEqual(idlePulse(dot, 0, false, 1440, 900), idlePulse({ ...dot, phase: 2 }, 0, false, 1440, 900));
 });
 
-test("contour dots have a short dim interval and stay bright for most of each cycle", () => {
-  const dot = { phase: 0, period: 4000, opacity: 0.82 };
-  const values = Array.from({ length: 1000 }, (_, i) => contourAlpha(dot, i * 4));
-  assert.ok(Math.min(...values) >= 0.34 - 1e-8 && Math.min(...values) < 0.4);
-  assert.equal(Math.max(...values), 0.82);
-  assert.ok(values.filter(value => value === 0.82).length >= 850);
-  assert.ok(values.filter(value => value < 0.6).length < 100);
-});
-
-test("changing opacity never changes particle selection, target geometry or spacing", () => {
-  const bounds = avatarBounds(390, 844);
-  const base = { length: 4, segments: [
-    { x1: 0, y1: 0, x2: 1, y2: 0, length: 1 },
-    { x1: 1, y1: 0, x2: 1, y2: 1, length: 1 },
-    { x1: 1, y1: 1, x2: 0, y2: 1, length: 1 },
-    { x1: 0, y1: 1, x2: 0, y2: 0, length: 1 },
-  ] };
-  const first = createDots(390, 844, bounds), second = createDots(390, 844, bounds);
-  assignAvatar(first, base, bounds);
-  assignAvatar(second, { ...base, segments: base.segments.map((segment, i) => ({ ...segment, opacity: 0.45 + i * 0.15 })) }, bounds);
-  const geometry = dots => dots.map(({ opacity, ...dot }) => { assert.ok(opacity > 0); return dot; });
-  assert.deepEqual(geometry(second), geometry(first));
-  const selected = second.filter(dot => dot.selected);
-  assert.equal(new Set(selected.map(dot => dot.opacity)).size, 4);
-  for (const dot of selected) {
-    const brightTime = ((1 - dot.phase / (Math.PI * 2)) % 1) * dot.period;
-    assert.ok(Math.abs(contourAlpha(dot, brightTime) - dot.opacity) < 1e-8);
-  }
+test("portrait dots have a short dim interval and stay bright for most of each cycle", () => {
+  const dot = { phase: 0, period: 4000 };
+  const values = Array.from({ length: 1000 }, (_, i) => portraitPulse(dot, i * 4));
+  assert.ok(Math.min(...values) >= 0.34 / 0.82 - 1e-8 && Math.min(...values) < 0.5);
+  assert.equal(Math.max(...values), 1);
+  assert.ok(values.filter(value => value === 1).length >= 850);
+  assert.ok(values.filter(value => value < 0.6 / 0.82).length < 100);
 });
 
 const photoFixture = () => {
@@ -225,13 +110,12 @@ test("image targets keep a fixed pitch and masked silhouette regardless of parti
   }
 });
 
-test("supplemental particles start outside, reach the image, and return outside without mutating contours", () => {
+test("supplemental particles start outside, reach the image, and return outside without mutating background dots", () => {
   const width = 390, height = 844, bounds = avatarBounds(width, height);
   const dots = createDots(width, height, bounds);
-  assignAvatar(dots, { length: 1, segments: [{ x1: 0, y1: 0.5, x2: 1, y2: 0.5, length: 1, opacity: 0.6 }] }, bounds);
   const original = structuredClone(dots);
   const result = createPhotoDots(dots, photoFixture(), bounds, width, height);
-  assert.deepEqual(dots, original, "image mode cannot change any contour particle");
+  assert.deepEqual(dots, original, "original background origins are preserved");
   for (const [i, dot] of result.entries()) {
     if (i < dots.length) {
       assert.equal(dot.x, dots[i].x);
@@ -244,7 +128,7 @@ test("supplemental particles start outside, reach the image, and return outside 
       assert.ok(Math.abs(formed.x - dot.targetX) < 1e-8 && Math.abs(formed.y - dot.targetY) < 1e-8);
     }
   }
-  assert.deepEqual(createPhotoDots(dots, photoFixture(), bounds, width, height), result, "repeated toggles do not accumulate particles");
+  assert.deepEqual(createPhotoDots(dots, photoFixture(), bounds, width, height), result, "rebuilding does not accumulate particles");
 });
 
 test("image mode uses luminance only for opacity, retaining both pale and dark foreground", () => {
