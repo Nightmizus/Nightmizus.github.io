@@ -70,14 +70,14 @@ test("wider idle waves stay curved, tilted, and slow; random mode stays independ
 
 test("portrait dots have a short dim interval and stay bright for most of each cycle", () => {
   const dot = { phase: 0, period: 4000 };
-  const values = Array.from({ length: 1000 }, (_, i) => portraitPulse(dot, i * 32));
+  const values = Array.from({ length: 1000 }, (_, i) => portraitPulse(dot, i * 16));
   assert.ok(Math.min(...values) >= 0.34 / 0.82 - 1e-8 && Math.min(...values) < 0.5);
   assert.equal(Math.max(...values), 1);
   assert.ok(values.filter(value => value === 1).length >= 850);
   assert.ok(values.filter(value => value < 0.6 / 0.82).length < 100);
-  assert.equal(portraitPulse(dot, 4000), 1, "the previous dim point is now in the long bright interval");
-  assert.ok(portraitPulse(dot, 16000) < 0.5, "the cycle is four times the previous eight seconds");
-  assert.equal(portraitPulse(dot, 32000), 1);
+  assert.equal(portraitPulse(dot, 4000), 1, "the portrait stays bright between dips");
+  assert.ok(portraitPulse(dot, 8000) < 0.5, "the dim point arrives halfway through the sixteen-second cycle");
+  assert.equal(portraitPulse(dot, 16000), 1);
 });
 
 const photoFixture = () => {

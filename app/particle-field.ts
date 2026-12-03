@@ -78,9 +78,9 @@ export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth:
   return ((1 + Math.cos(distance / halfWidth * Math.PI)) / 2) ** 2;
 }
 
-/** Portrait twinkles take 20.8–43.2 seconds, retaining a short dim interval. */
+/** Portrait twinkles take 10.4–21.6 seconds, retaining a short dim interval. */
 export function portraitPulse(dot: Dot, time: number): number {
-  const phase = (time / (dot.period * 8) + dot.phase / (Math.PI * 2)) % 1;
+  const phase = (time / (dot.period * 4) + dot.phase / (Math.PI * 2)) % 1;
   const dip = Math.max(0, 1 - Math.abs(phase - 0.5) / 0.07);
   return 1 - (0.48 / 0.82) * dip * dip * (3 - 2 * dip);
 }
