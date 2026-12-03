@@ -30,6 +30,11 @@ const websites = [
 
 const projects = [
   {
+    name: "AIchemyHatchery",
+    href: "https://github.com/Nightmizus/AIchemyHatchery",
+    description: "An AI website builder for students and clubs.",
+  },
+  {
     name: "NeuroMex",
     href: "https://github.com/Nightmizus/NeuroMex",
     description: "AI-assisted video editing tools for desktop.",

@@ -60,18 +60,6 @@ export function createDots(width: number, height: number, bounds: Bounds): Dot[]
   return dots;
 }
 
-/** Spatial sorting keeps nearby source dots near each other in the portrait. */
-function spatialOrder(x: number, y: number): number {
-  const spread = (value: number) => {
-    let n = Math.max(0, Math.min(65535, Math.floor(value * 65535)));
-    n = (n | (n << 8)) & 0x00ff00ff;
-    n = (n | (n << 4)) & 0x0f0f0f0f;
-    n = (n | (n << 2)) & 0x33333333;
-    return (n | (n << 1)) & 0x55555555;
-  };
-  return (spread(x) | (spread(y) << 1)) >>> 0;
-}
-
 /** Curved waves drift diagonally at 28 px/s, with crests 280 px apart. */
 export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth: number, viewportHeight: number): number {
   if (!sweep) return (1 + Math.sin(time / dot.period * Math.PI * 2 + dot.phase)) / 2;
@@ -90,9 +78,9 @@ export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth:
   return ((1 + Math.cos(distance / halfWidth * Math.PI)) / 2) ** 2;
 }
 
-/** A brief, smooth dip keeps the portrait readable for most of each cycle. */
+/** Slow portrait twinkles retain a short dim interval and leave idle waves alone. */
 export function portraitPulse(dot: Dot, time: number): number {
-  const phase = (time / dot.period + dot.phase / (Math.PI * 2)) % 1;
+  const phase = (time / (dot.period * 2) + dot.phase / (Math.PI * 2)) % 1;
   const dip = Math.max(0, 1 - Math.abs(phase - 0.5) / 0.07);
   return 1 - (0.48 / 0.82) * dip * dip * (3 - 2 * dip);
 }
@@ -102,7 +90,11 @@ export function dotPosition(dot: Dot, progress: number): { x: number; y: number;
   const t = Math.max(0, Math.min(1, (progress - dot.delay) / (1 - dot.delay)));
   const amount = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
   const arc = Math.sin(Math.PI * amount) * dot.bend;
-  return { x: dot.x + (dot.targetX - dot.x) * amount + arc, y: dot.y + (dot.targetY - dot.y) * amount - arc * 0.4, amount };
+  return {
+    x: dot.x + (dot.targetX - dot.x) * amount + arc * Math.cos(dot.phase),
+    y: dot.y + (dot.targetY - dot.y) * amount + arc * Math.sin(dot.phase),
+    amount,
+  };
 }
 
 // The portrait uses a fixed CSS-pixel lattice regardless of particle supply.
@@ -163,14 +155,13 @@ export function createPhotoDots(dots: Dot[], photo: PhotoSample, bounds: Bounds,
       delay: hash(seed + 17) * 0.18, bend: (hash(seed + 23) - 0.5) * bounds.size * 0.12,
     });
   }
-  const sourceOrder = (index: number) => {
-    const { x, y } = result[index];
-    // Include the offscreen perimeter in the ordering, rather than clamping it
-    // to the portrait rectangle and funneling all new particles to one corner.
-    return spatialOrder((x + width * 0.4) / (width * 1.8), (y + height * 0.6) / (height * 2.2));
-  };
-  sources.sort((a, b) => sourceOrder(a) - sourceOrder(b));
-  targets.sort((a, b) => spatialOrder((a.x - bounds.x) / bounds.size, (a.y - bounds.y) / bounds.size) - spatialOrder((b.x - bounds.x) / bounds.size, (b.y - bounds.y) / bounds.size));
+  // Shuffle individual assignments instead of pairing spatial tiles. Neighbors
+  // in either grid then follow independent paths, without rectangular chunks.
+  // A seeded shuffle keeps resizing and reverse playback deterministic.
+  for (let i = sources.length - 1; i > 0; i--) {
+    const other = Math.floor(hash(i + 1700009) * (i + 1));
+    [sources[i], sources[other]] = [sources[other], sources[i]];
+  }
   sources.forEach((index, i) => {
     const dot = result[index], target = targets[i];
     dot.selected = true;
@@ -178,6 +169,8 @@ export function createPhotoDots(dots: Dot[], photo: PhotoSample, bounds: Bounds,
     dot.targetY = target.y;
     dot.darkOpacity = target.darkOpacity;
     dot.lightOpacity = target.lightOpacity;
+    dot.delay = (1 - participation(dot.x, dot.y, bounds, bounds.size * 2)) * 0.08 + hash(index + 2700011) * 0.2;
+    dot.bend = (hash(index + 3700013) - 0.5) * bounds.size * 0.28;
   });
   return result;
 }

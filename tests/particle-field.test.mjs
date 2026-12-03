@@ -69,11 +69,14 @@ test("closely spaced idle waves stay curved, tilted, and slow; random mode stays
 
 test("portrait dots have a short dim interval and stay bright for most of each cycle", () => {
   const dot = { phase: 0, period: 4000 };
-  const values = Array.from({ length: 1000 }, (_, i) => portraitPulse(dot, i * 4));
+  const values = Array.from({ length: 1000 }, (_, i) => portraitPulse(dot, i * 8));
   assert.ok(Math.min(...values) >= 0.34 / 0.82 - 1e-8 && Math.min(...values) < 0.5);
   assert.equal(Math.max(...values), 1);
   assert.ok(values.filter(value => value === 1).length >= 850);
   assert.ok(values.filter(value => value < 0.6 / 0.82).length < 100);
+  assert.equal(portraitPulse(dot, 2000), 1, "the old dim point is now in the long bright interval");
+  assert.ok(portraitPulse(dot, 4000) < 0.5, "one cycle now takes eight seconds");
+  assert.equal(portraitPulse(dot, 8000), 1);
 });
 
 const photoFixture = () => {
@@ -129,6 +132,29 @@ test("supplemental particles start outside, reach the image, and return outside 
     }
   }
   assert.deepEqual(createPhotoDots(dots, photoFixture(), bounds, width, height), result, "rebuilding does not accumulate particles");
+});
+
+test("neighboring particles travel independently instead of moving in image tiles", () => {
+  const width = 1440, height = 900, bounds = avatarBounds(width, height);
+  const background = createDots(width, height, bounds);
+  const dots = createPhotoDots(background, photoFixture(), bounds, width, height);
+  const selected = new Map(dots.slice(0, background.length).filter(dot => dot.selected).map(dot => [`${dot.x},${dot.y}`, dot]));
+  let pairs = 0, clustered = 0, synchronized = 0;
+  for (const dot of selected.values()) {
+    const neighbor = selected.get(`${dot.x + 14},${dot.y}`);
+    if (!neighbor) continue;
+    pairs++;
+    if (Math.hypot(dot.targetX - neighbor.targetX, dot.targetY - neighbor.targetY) < bounds.size * 0.08) clustered++;
+    if (Math.abs(dot.delay - neighbor.delay) < 0.01) synchronized++;
+  }
+  assert.ok(pairs > 1000);
+  assert.ok(clustered / pairs < 0.1, "adjacent source points disperse across the image instead of carrying a tile");
+  assert.ok(synchronized / pairs < 0.2, "neighbors do not all start and stop together");
+  for (const dot of dots.filter(dot => dot.selected)) {
+    const start = dotPosition(dot, 0), end = dotPosition(dot, 1);
+    assert.equal(start.x, dot.x); assert.equal(start.y, dot.y);
+    assert.ok(Math.abs(end.x - dot.targetX) < 1e-8 && Math.abs(end.y - dot.targetY) < 1e-8, "independent paths preserve the final image exactly");
+  }
 });
 
 test("image mode uses luminance only for opacity, retaining both pale and dark foreground", () => {
