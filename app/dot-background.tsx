@@ -22,6 +22,28 @@ export default function DotBackground() {
     let frame = 0, previous = 0, lastPaint = 0;
     let disposed = false;
     let scrollFade = 1;
+    let photoLayer: HTMLCanvasElement | undefined, photoLayerDark = false;
+
+    const imageLayer = () => {
+      if (photoLayer && photoLayerDark === theme.matches) return photoLayer;
+      const layer = document.createElement("canvas");
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+      const source = layer.getContext("2d");
+      if (!source) return undefined;
+      const scale = Math.min(window.devicePixelRatio || 1, 2);
+      source.setTransform(scale, 0, 0, scale, 0, 0);
+      source.fillStyle = theme.matches ? "#f5f5f5" : "#1f1f1f";
+      for (const dot of photoDots) if (dot.selected) {
+        source.globalAlpha = theme.matches ? dot.darkOpacity : dot.lightOpacity;
+        source.beginPath();
+        source.arc(dot.targetX, dot.targetY, DOT_RADIUS, 0, Math.PI * 2);
+        source.fill();
+      }
+      photoLayer = layer;
+      photoLayerDark = theme.matches;
+      return layer;
+    };
 
     const paint = (time: number) => {
       context.clearRect(0, 0, width, height);
@@ -38,6 +60,26 @@ export default function DotBackground() {
         const opacity = theme.matches ? dot.darkOpacity : dot.lightOpacity;
         return opacity * (motion.matches ? 1 : contourAlpha(dot, time) / dot.opacity);
       };
+      // Once assembled, reuse the exact fixed-radius image and redraw only
+      // the brief twinkle dips. Moving dots still follow their individual paths.
+      const layer = mix === 1 && amount === 1 ? imageLayer() : undefined;
+      if (layer) {
+        context.drawImage(layer, 0, 0, width, height);
+        if (!motion.matches) {
+          context.globalCompositeOperation = "destination-out";
+          for (const dot of photoDots) if (dot.selected) {
+            const dip = 1 - contourAlpha(dot, time) / dot.opacity;
+            if (dip > 0) draw(dot.targetX, dot.targetY, dip);
+          }
+          context.globalCompositeOperation = "source-over";
+        }
+        for (const dot of photoDots) if (!dot.selected) {
+          const pulse = idlePulse(dot, motion.matches ? 0 : time, true, width, height);
+          draw(dot.x, dot.y, 0.09 + pulse * (dot.peak - 0.09));
+        }
+        context.globalAlpha = 1;
+        return;
+      }
       for (let i = 0; i < dots.length; i++) {
         const dot = dots[i];
         const position = dotPosition(dot, amount);
@@ -69,7 +111,9 @@ export default function DotBackground() {
       previous = time;
       progress = motion.matches ? target : advance(progress, target, elapsed / 2300);
       photoProgress = motion.matches ? photoTarget : advance(photoProgress, photoTarget, elapsed / 2300);
-      if (time - lastPaint >= 1000 / 30 || motion.matches) {
+      // RAF timestamps can land just below 33.333 ms; tolerate rounding so a
+      // 60 Hz display does not unnecessarily skip the next frame and run at 20 Hz.
+      if (time - lastPaint >= 1000 / 30 - 0.5 || motion.matches) {
         paint(time);
         lastPaint = time;
       }
@@ -95,6 +139,7 @@ export default function DotBackground() {
       dots = createDots(width, height, bounds);
       if (avatar) assignAvatar(dots, avatar, bounds);
       if (photo) photoDots = createPhotoDots(dots, photo, bounds, width, height);
+      photoLayer = undefined;
       scrollFade = Math.max(0, 1 - window.scrollY / (height * 0.7));
       paint(performance.now());
       start();
@@ -124,6 +169,7 @@ export default function DotBackground() {
         const size = image.naturalWidth;
         photo = samplePhoto(pixels(image, size), pixels(mask, size), size);
         photoDots = createPhotoDots(dots, photo, avatarBounds(width, height), width, height);
+        photoLayer = undefined;
         setStatus("ready");
       } catch {
         setStatus("unavailable");
