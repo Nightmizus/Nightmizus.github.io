@@ -145,8 +145,8 @@ a {
 }
 
 .homepage-content {
-  width: min(640px, calc(70% - 48px));
-  margin-left: 30%;
+  width: min(640px, calc(100% - 48px));
+  margin-inline: auto;
   padding-block: 80px 32px;
 }
 
@@ -261,8 +261,6 @@ a {
   }
 
   .homepage-content {
-    width: min(640px, calc(100% - 48px));
-    margin-inline: auto;
     padding-top: 48px;
   }
 }
