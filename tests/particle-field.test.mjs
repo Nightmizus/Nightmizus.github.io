@@ -134,23 +134,31 @@ test("blank or transparent images produce no contours and leave dots alone", () 
   }
 });
 
-test("the idle wave is curved, tilted, and slow; random mode stays independent", () => {
+test("closely spaced idle waves stay curved, tilted, and slow; random mode stays independent", () => {
   const dot = { x: 150, y: 200, phase: 0, period: 4000 };
-  const crest = (x, time = 0) => {
+  const crest = (x, time = 0, near = 200) => {
     let bestY = 0, maximum = 0;
-    for (let y = 0; y < 900; y++) {
+    for (let y = Math.max(0, near - 100); y < Math.min(900, near + 100); y++) {
       const pulse = idlePulse({ ...dot, x, y }, time, true, 1440, 900);
       if (pulse > maximum) { maximum = pulse; bestY = y; }
     }
     assert.ok(maximum > 0.999);
     return bestY;
   };
-  const rows = [216, 432, 648, 864, 1080].map(x => crest(x));
+  const rows = [];
+  let trackedY = 200;
+  for (let x = 216; x <= 1080; x += 24) {
+    trackedY = crest(x, 0, trackedY);
+    if (x % 216 === 0) rows.push(trackedY);
+  }
   assert.ok(rows[4] - rows[0] > 200, "the wave crosses the viewport diagonally");
   assert.ok(rows.some((y, i) => Math.abs(y - (rows[0] + (rows[4] - rows[0]) * i / 4)) > 30), "the crest visibly bends rather than following a straight line");
-  const later = crest(648, 1000);
+  const later = crest(648, 1000, rows[2]);
   assert.ok(later - rows[2] > 10 && later - rows[2] < 60, "the wave continues to move slowly");
-  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 8000, true, 1440, 900), 0, "only one wave passes each point");
+  const column = Array.from({ length: 900 }, (_, y) => idlePulse({ ...dot, x: 648, y }, 0, true, 1440, 900));
+  assert.ok(column.filter((value, i) => value > 0.999 && value > column[i - 1] && value >= column[i + 1]).length >= 2, "several waves are visible together instead of waiting for one to cross the entire viewport");
+  assert.ok(idlePulse({ ...dot, x: 648, y: rows[2] }, 10000, true, 1440, 900) > 0.999, "the next crest arrives after ten seconds at the same slow speed");
+  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 5000, true, 1440, 900), 0, "adjacent waves retain a clear trough");
   assert.notEqual(idlePulse(dot, 0, false, 1440, 900), idlePulse({ ...dot, phase: 2 }, 0, false, 1440, 900));
 });
 

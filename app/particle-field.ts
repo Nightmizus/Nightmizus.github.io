@@ -254,21 +254,20 @@ export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds):
   });
 }
 
-/** One curved, tilted wave drifts diagonally at 28 px/s and loops offscreen. */
+/** Curved waves drift diagonally at 28 px/s, with crests 280 px apart. */
 export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth: number, viewportHeight: number): number {
   if (!sweep) return (1 + Math.sin(time / dot.period * Math.PI * 2 + dot.phase)) / 2;
   const halfWidth = 120;
+  const spacing = 280;
   const angle = Math.PI / 5, sine = Math.sin(angle), cosine = Math.cos(angle);
   const amplitude = Math.min(96, Math.max(48, Math.min(viewportWidth, viewportHeight) * 0.1));
   const wavelength = Math.max(600, Math.min(viewportWidth, viewportHeight) * 1.5);
   const along = dot.x * cosine + dot.y * sine;
   const across = -dot.x * sine + dot.y * cosine;
   const curve = amplitude * Math.sin(along / wavelength * Math.PI * 2);
-  const minimum = -viewportWidth * sine - amplitude - halfWidth;
-  const maximum = viewportHeight * cosine + amplitude + halfWidth;
-  const span = maximum - minimum;
-  const center = minimum + (span / 2 + time * 0.028) % span;
-  const distance = Math.abs(across - curve - center);
+  const center = (viewportHeight * cosine - viewportWidth * sine) / 2;
+  const offset = across - curve - center - time * 0.028;
+  const distance = Math.abs(((offset + spacing / 2) % spacing + spacing) % spacing - spacing / 2);
   if (distance >= halfWidth) return 0;
   return ((1 + Math.cos(distance / halfWidth * Math.PI)) / 2) ** 2;
 }
