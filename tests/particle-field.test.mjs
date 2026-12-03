@@ -47,10 +47,10 @@ test("the same selected dots form the avatar and return to their exact origins",
   const avatar = {
     length: 4,
     segments: [
-      { x1: 0, y1: 0, x2: 1, y2: 0, length: 1 },
-      { x1: 1, y1: 0, x2: 1, y2: 1, length: 1 },
-      { x1: 1, y1: 1, x2: 0, y2: 1, length: 1 },
-      { x1: 0, y1: 1, x2: 0, y2: 0, length: 1 },
+      { x1: 0, y1: 0, x2: 1, y2: 0, length: 1, weight: 1, opacity: 0.82 },
+      { x1: 1, y1: 0, x2: 1, y2: 1, length: 1, weight: 1, opacity: 0.82 },
+      { x1: 1, y1: 1, x2: 0, y2: 1, length: 1, weight: 1, opacity: 0.82 },
+      { x1: 0, y1: 1, x2: 0, y2: 0, length: 1, weight: 1, opacity: 0.82 },
     ],
   };
   assignAvatar(dots, avatar, bounds);
@@ -91,6 +91,7 @@ test("contour extraction leaves both dark and light flat interiors empty", () =>
     const avatar = sampleAvatar(pixels, size);
     assert.ok(avatar.segments.length > 100);
     for (const segment of avatar.segments) {
+      assert.ok(segment.opacity > 0 && segment.opacity <= 1 && segment.weight > 0);
       for (const [x, y] of [[segment.x1 * size, segment.y1 * size], [segment.x2 * size, segment.y2 * size]]) {
         assert.ok(Math.min(Math.abs(x - 16), Math.abs(x - 48), Math.abs(y - 16), Math.abs(y - 48)) < 2);
       }
@@ -105,7 +106,7 @@ test("long contours recruit more nearby background dots without adding particles
   const before = dots.filter(dot => dot.selected);
   const oldCount = dots.filter(dot => dot.choice < participation(dot.x, dot.y, bounds, bounds.size * 0.85)).length;
   assert.ok(before.length > oldCount, "the default gathering area is wider than the filled portrait's");
-  const segments = Array.from({ length: 32 }, (_, i) => ({ x1: 0, y1: (i + 0.5) / 32, x2: 1, y2: (i + 0.5) / 32, length: 1 }));
+  const segments = Array.from({ length: 32 }, (_, i) => ({ x1: 0, y1: (i + 0.5) / 32, x2: 1, y2: (i + 0.5) / 32, length: 1, weight: 1, opacity: 0.82 }));
   const count = dots.length;
   assignAvatar(dots, { segments, length: 32 }, bounds);
   const after = dots.filter(dot => dot.selected);
@@ -145,11 +146,29 @@ test("a single straight idle band moves slowly down the screen; random mode stay
   assert.notEqual(idlePulse(dot, 0, false, 800), idlePulse({ ...dot, phase: 2 }, 0, false, 800));
 });
 
-test("contour dots have a short dim interval and stay bright for most of each cycle", () => {
-  const dot = { phase: 0, period: 4000 };
-  const values = Array.from({ length: 1000 }, (_, i) => contourAlpha(dot, i * 4));
-  assert.ok(Math.min(...values) >= 0.34 - 1e-8 && Math.min(...values) < 0.4);
-  assert.equal(Math.max(...values), 0.82);
-  assert.ok(values.filter(value => value === 0.82).length >= 850);
-  assert.ok(values.filter(value => value < 0.6).length < 100);
+test("important contours receive more dots and brighter base opacity than secondary lines", () => {
+  const bounds = avatarBounds(1024, 768), dots = createDots(1024, 768, bounds);
+  const count = dots.length;
+  assignAvatar(dots, { length: 2, segments: [
+    { x1: 0, y1: 0.25, x2: 1, y2: 0.25, length: 1, weight: 2, opacity: 0.95 },
+    { x1: 0, y1: 0.75, x2: 1, y2: 0.75, length: 1, weight: 0.5, opacity: 0.3 },
+  ] }, bounds);
+  const main = dots.filter(dot => dot.selected && dot.opacity === 0.95);
+  const secondary = dots.filter(dot => dot.selected && dot.opacity === 0.3);
+  assert.ok(Math.abs(main.length / secondary.length - 4) < 0.02);
+  assert.equal(main.length + secondary.length, dots.filter(dot => dot.selected).length);
+  assert.equal(dots.length, count);
+  for (const dot of main) assert.equal(dot.targetY, bounds.y + bounds.size * 0.25);
+  for (const dot of secondary) assert.equal(dot.targetY, bounds.y + bounds.size * 0.75);
+});
+
+test("twinkling preserves each contour dot's own opacity with only brief dips", () => {
+  for (const opacity of [0.3, 0.6, 0.95]) {
+    const dot = { phase: 0, period: 4000, opacity };
+    const values = Array.from({ length: 1000 }, (_, i) => contourAlpha(dot, i * 4));
+    assert.ok(Math.min(...values) >= opacity * 0.42 - 1e-8 && Math.min(...values) < opacity * 0.5);
+    assert.equal(Math.max(...values), opacity);
+    assert.ok(values.filter(value => value === opacity).length >= 850);
+    assert.ok(values.filter(value => value < opacity * 0.7).length < 100);
+  }
 });

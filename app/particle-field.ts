@@ -1,5 +1,6 @@
 export type Bounds = { x: number; y: number; size: number };
-type Segment = { x1: number; y1: number; x2: number; y2: number; length: number };
+type Segment = { x1: number; y1: number; x2: number; y2: number; length: number; weight: number; opacity: number };
+type PortraitFocus = { x: number; y: number; radiusX: number; radiusY: number };
 export type AvatarSample = { segments: Segment[]; length: number };
 export const DOT_RADIUS = 1.1;
 export type Dot = {
@@ -12,6 +13,7 @@ export type Dot = {
   selected: boolean;
   targetX: number;
   targetY: number;
+  opacity: number;
   delay: number;
   bend: number;
 };
@@ -50,6 +52,7 @@ export function createDots(width: number, height: number, bounds: Bounds): Dot[]
         choice: hash(seed + 19),
         selected: hash(seed + 19) < participation(x, y, bounds),
         targetX: x, targetY: y,
+        opacity: 0.82,
         delay: (1 - participation(x, y, bounds)) * 0.22,
         bend: (hash(seed + 23) - 0.5) * bounds.size * 0.12,
       });
@@ -59,13 +62,34 @@ export function createDots(width: number, height: number, bounds: Bounds): Dot[]
 }
 
 /** Thin image edges into contour segments; flat light AND dark areas stay empty. */
-export function sampleAvatar(pixels: Uint8ClampedArray, size: number): AvatarSample {
+export function sampleAvatar(pixels: Uint8ClampedArray, size: number, focus?: PortraitFocus): AvatarSample {
   const count = size * size;
   const luminance = new Float32Array(count);
+  const focusEmphasis = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const r = pixels[i * 4], g = pixels[i * 4 + 1], b = pixels[i * 4 + 2];
     const alpha = pixels[i * 4 + 3] / 255;
     luminance[i] = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255 * alpha + 1 - alpha;
+    if (focus) {
+      const distance = Math.hypot(((i % size + 0.5) / size - focus.x) / focus.radiusX, ((Math.floor(i / size) + 0.5) / size - focus.y) / focus.radiusY);
+      focusEmphasis[i] = Math.max(0, 1 - distance ** 4);
+    }
+  }
+  // Identify the edge-connected light backdrop only to emphasize the silhouette.
+  // This mask never supplies targets; every target still belongs to an edge.
+  const backdrop = new Uint8Array(count), queue: number[] = [];
+  const enqueue = (i: number) => {
+    if (!backdrop[i] && luminance[i] > 0.93) { backdrop[i] = 1; queue.push(i); }
+  };
+  for (let i = 0; i < size; i++) {
+    enqueue(i); enqueue((size - 1) * size + i); enqueue(i * size); enqueue(i * size + size - 1);
+  }
+  for (let head = 0; head < queue.length; head++) {
+    const i = queue[head], x = i % size, y = Math.floor(i / size);
+    if (x > 0) enqueue(i - 1);
+    if (x < size - 1) enqueue(i + 1);
+    if (y > 0) enqueue(i - size);
+    if (y < size - 1) enqueue(i + size);
   }
   // A small Gaussian blur suppresses JPEG texture before Sobel edge detection.
   const kernel = [1, 4, 6, 4, 1];
@@ -97,11 +121,11 @@ export function sampleAvatar(pixels: Uint8ClampedArray, size: number): AvatarSam
   const offsets = [1, size + 1, size, size - 1];
   for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
     const i = y * size + x, step = offsets[direction[i]], strength = magnitude[i];
-    if (strength >= low && strength >= magnitude[i - step] && strength > magnitude[i + step]) thin[i] = strength;
+    if (strength >= low * (1 - focusEmphasis[i] * 0.8) && strength >= magnitude[i - step] && strength > magnitude[i + step]) thin[i] = strength;
   }
   const visited = new Uint8Array(count), edges = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
-    if (visited[i] || thin[i] < high) continue;
+    if (visited[i] || thin[i] < high * (1 - focusEmphasis[i] * 0.8)) continue;
     const component = [i];
     visited[i] = 1;
     for (let head = 0; head < component.length; head++) {
@@ -109,10 +133,38 @@ export function sampleAvatar(pixels: Uint8ClampedArray, size: number): AvatarSam
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (x + dx < 0 || x + dx >= size || y + dy < 0 || y + dy >= size) continue;
         const next = current + dy * size + dx;
-        if (!visited[next] && thin[next] >= low) { visited[next] = 1; component.push(next); }
+        if (!visited[next] && thin[next] > 0) { visited[next] = 1; component.push(next); }
       }
     }
-    if (component.length >= 6) for (const index of component) edges[index] = 1;
+    // Small, faint facial strokes (especially the mouth) are meaningful details.
+    if (component.length >= (focusEmphasis[i] > 0.5 ? 3 : 6)) for (const index of component) edges[index] = 1;
+  }
+  // Dense local texture recedes so the face and silhouette can read first.
+  const stride = size + 1, integral = new Uint32Array(stride * stride);
+  for (let y = 0; y < size; y++) {
+    let row = 0;
+    for (let x = 0; x < size; x++) {
+      row += edges[y * size + x];
+      integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1] + row;
+    }
+  }
+  const importanceAt = (x: number, y: number) => {
+    const i = y * size + x;
+    const left = Math.max(0, x - 4), right = Math.min(size, x + 5);
+    const top = Math.max(0, y - 4), bottom = Math.min(size, y + 5);
+    const nearby = integral[bottom * stride + right] - integral[top * stride + right] - integral[bottom * stride + left] + integral[top * stride + left];
+    const crowding = Math.max(0, Math.min(1, (nearby / ((right - left) * (bottom - top)) - 0.14) / 0.22));
+    const contrast = Math.min(1, (magnitude[i] / (maximum * 0.65)) ** 0.7);
+    let silhouette = false;
+    for (let dy = -2; dy <= 2 && !silhouette; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (x + dx >= 0 && x + dx < size && y + dy >= 0 && y + dy < size && backdrop[i + dy * size + dx]) silhouette = true;
+    }
+    const emphasis = focusEmphasis[i];
+    return Math.min(1, Math.max((0.22 + contrast * 0.72) * (1 - crowding * 0.55), silhouette ? 0.92 : 0, emphasis * (0.72 + contrast * 0.28)));
+  };
+  const importance = new Float32Array(count);
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+    if (edges[y * size + x]) importance[y * size + x] = importanceAt(x, y);
   }
   const segments: Segment[] = [];
   let length = 0;
@@ -124,7 +176,13 @@ export function sampleAvatar(pixels: Uint8ClampedArray, size: number): AvatarSam
       // Do not draw a diagonal across an existing right-angle connection.
       if (dx && dy && (edges[i + dx] || edges[i + dy * size])) continue;
       const segmentLength = Math.hypot(dx, dy) / size;
-      segments.push({ x1: (x + 0.5) / size, y1: (y + 0.5) / size, x2: (x + dx + 0.5) / size, y2: (y + dy + 0.5) / size, length: segmentLength });
+      const salience = (importance[i] + importance[i + dy * size + dx]) / 2;
+      segments.push({
+        x1: (x + 0.5) / size, y1: (y + 0.5) / size,
+        x2: (x + dx + 0.5) / size, y2: (y + dy + 0.5) / size,
+        length: segmentLength, weight: 0.35 + 1.25 * salience ** 1.5,
+        opacity: 0.18 + 0.78 * salience ** 0.85,
+      });
       length += segmentLength;
     }
   }
@@ -170,16 +228,18 @@ export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds):
     dot.targetY = dot.y;
   }
   const selected = dots.filter(dot => dot.selected);
-  const targets: { x: number; y: number }[] = [];
+  const targets: { x: number; y: number; opacity: number }[] = [];
+  const weightedLengths = avatar.segments.map(segment => segment.length * segment.weight);
+  const weightedLength = weightedLengths.reduce((sum, length) => sum + length, 0);
   let segmentIndex = 0, traversed = 0;
   for (let i = 0; i < selected.length; i++) {
-    const distance = (i + 0.5) * avatar.length / selected.length;
-    while (segmentIndex < avatar.segments.length - 1 && traversed + avatar.segments[segmentIndex].length < distance) {
-      traversed += avatar.segments[segmentIndex++].length;
+    const distance = (i + 0.5) * weightedLength / selected.length;
+    while (segmentIndex < avatar.segments.length - 1 && traversed + weightedLengths[segmentIndex] < distance) {
+      traversed += weightedLengths[segmentIndex++];
     }
     const segment = avatar.segments[segmentIndex];
-    const amount = (distance - traversed) / segment.length;
-    targets.push({ x: segment.x1 + (segment.x2 - segment.x1) * amount, y: segment.y1 + (segment.y2 - segment.y1) * amount });
+    const amount = (distance - traversed) / weightedLengths[segmentIndex];
+    targets.push({ x: segment.x1 + (segment.x2 - segment.x1) * amount, y: segment.y1 + (segment.y2 - segment.y1) * amount, opacity: segment.opacity });
   }
   targets.sort((a, b) => spatialOrder(a.x, a.y) - spatialOrder(b.x, b.y));
   const left = Math.min(...selected.map(dot => dot.x));
@@ -191,6 +251,7 @@ export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds):
     const target = targets[i];
     dot.targetX = bounds.x + target.x * bounds.size;
     dot.targetY = bounds.y + target.y * bounds.size;
+    dot.opacity = target.opacity;
   });
 }
 
@@ -208,7 +269,7 @@ export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportHeight
 export function contourAlpha(dot: Dot, time: number): number {
   const phase = (time / dot.period + dot.phase / (Math.PI * 2)) % 1;
   const dip = Math.max(0, 1 - Math.abs(phase - 0.5) / 0.07);
-  return 0.82 - 0.48 * dip * dip * (3 - 2 * dip);
+  return dot.opacity * (1 - 0.58 * dip * dip * (3 - 2 * dip));
 }
 
 export function dotPosition(dot: Dot, progress: number): { x: number; y: number; amount: number } {

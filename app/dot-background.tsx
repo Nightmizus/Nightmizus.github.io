@@ -33,7 +33,7 @@ export default function DotBackground() {
         const position = dotPosition(dot, amount);
         const pulse = idlePulse(dot, motion.matches ? 0 : time, sweepRef.current, height);
         const baseAlpha = 0.09 + pulse * (dot.peak - 0.09);
-        const portraitAlpha = motion.matches ? 0.82 : contourAlpha(dot, time);
+        const portraitAlpha = motion.matches ? dot.opacity : contourAlpha(dot, time);
         context.globalAlpha = baseAlpha + (portraitAlpha - baseAlpha) * position.amount;
         context.beginPath();
         context.arc(position.x, position.y, DOT_RADIUS, 0, Math.PI * 2);
@@ -96,7 +96,8 @@ export default function DotBackground() {
         const sourceContext = source.getContext("2d", { willReadFrequently: true });
         if (!sourceContext) throw new Error("Canvas unavailable");
         sourceContext.drawImage(image, 0, 0, 256, 256);
-        avatar = sampleAvatar(sourceContext.getImageData(0, 0, 256, 256).data, 256);
+        // This portrait's eyes, glasses and face need more emphasis than its texture.
+        avatar = sampleAvatar(sourceContext.getImageData(0, 0, 256, 256).data, 256, { x: 0.50, y: 0.585, radiusX: 0.17, radiusY: 0.115 });
         if (!avatar.segments.length) throw new Error("Avatar has no contours");
         assignAvatar(dots, avatar, avatarBounds(width, height));
         setImageState("ready");
