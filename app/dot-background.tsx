@@ -49,7 +49,7 @@ export default function DotBackground() {
       context.clearRect(0, 0, width, height);
       context.fillStyle = theme.matches ? "#f5f5f5" : "#1f1f1f";
       const amount = progress * scrollFade;
-      const mix = photoProgress * photoProgress * (3 - 2 * photoProgress);
+      const mix = amount === 0 ? 0 : photoProgress * photoProgress * (3 - 2 * photoProgress);
       const draw = (x: number, y: number, alpha: number) => {
         context.globalAlpha = alpha;
         context.beginPath();
@@ -60,25 +60,33 @@ export default function DotBackground() {
         const opacity = theme.matches ? dot.darkOpacity : dot.lightOpacity;
         return opacity * (motion.matches ? 1 : contourAlpha(dot, time) / dot.opacity);
       };
-      // Once assembled, reuse the exact fixed-radius image and redraw only
-      // the brief twinkle dips. Moving dots still follow their individual paths.
-      const layer = mix === 1 && amount === 1 ? imageLayer() : undefined;
-      if (layer) {
-        context.drawImage(layer, 0, 0, width, height);
-        if (!motion.matches) {
-          context.globalCompositeOperation = "destination-out";
-          for (const dot of photoDots) if (dot.selected) {
-            const dip = 1 - contourAlpha(dot, time) / dot.opacity;
-            if (dip > 0) draw(dot.targetX, dot.targetY, dip);
+      // Each mode stays at its own positions. Switching changes only their
+      // opacity; the opening/scroll assembly remains independent of the toggle.
+      // Paint the photo first so its twinkle mask cannot erase the contour.
+      if (mix > 0) {
+        const layer = amount === 1 ? imageLayer() : undefined;
+        if (layer) {
+          context.globalAlpha = mix;
+          context.drawImage(layer, 0, 0, width, height);
+          if (!motion.matches) {
+            context.globalCompositeOperation = "destination-out";
+            for (const dot of photoDots) if (dot.selected) {
+              const dip = 1 - contourAlpha(dot, time) / dot.opacity;
+              if (dip > 0) draw(dot.targetX, dot.targetY, dip);
+            }
+            context.globalCompositeOperation = "source-over";
           }
-          context.globalCompositeOperation = "source-over";
+        } else {
+          for (let i = 0; i < photoDots.length; i++) {
+            const dot = photoDots[i];
+            if (!dot.selected) continue;
+            const position = dotPosition(dot, amount);
+            if (position.x < -DOT_RADIUS || position.y < -DOT_RADIUS || position.x > width + DOT_RADIUS || position.y > height + DOT_RADIUS) continue;
+            const pulse = idlePulse(dot, motion.matches ? 0 : time, true, width, height);
+            const baseAlpha = i < dots.length ? 0.09 + pulse * (dot.peak - 0.09) : 0.25;
+            draw(position.x, position.y, (baseAlpha + (imageAlpha(dot) - baseAlpha) * position.amount) * mix);
+          }
         }
-        for (const dot of photoDots) if (!dot.selected) {
-          const pulse = idlePulse(dot, motion.matches ? 0 : time, true, width, height);
-          draw(dot.x, dot.y, 0.09 + pulse * (dot.peak - 0.09));
-        }
-        context.globalAlpha = 1;
-        return;
       }
       for (let i = 0; i < dots.length; i++) {
         const dot = dots[i];
@@ -87,20 +95,14 @@ export default function DotBackground() {
         const baseAlpha = 0.09 + pulse * (dot.peak - 0.09);
         const portraitAlpha = motion.matches ? dot.opacity : contourAlpha(dot, time);
         const alpha = baseAlpha + (portraitAlpha - baseAlpha) * position.amount;
-        if (mix > 0 && photoDots[i]) {
-          const imageDot = photoDots[i], imagePosition = dotPosition(imageDot, amount);
-          const nextAlpha = baseAlpha + (imageAlpha(imageDot) - baseAlpha) * imagePosition.amount;
-          draw(position.x + (imagePosition.x - position.x) * mix, position.y + (imagePosition.y - position.y) * mix, alpha + (nextAlpha - alpha) * mix);
-        } else draw(position.x, position.y, alpha);
-      }
-      // Supplemental particles have real offscreen homes. They travel in when
-      // switching to image mode and return outside when switching back/scrolling.
-      if (mix > 0) for (let i = dots.length; i < photoDots.length; i++) {
-        const dot = photoDots[i], position = dotPosition(dot, amount);
-        const x = dot.x + (position.x - dot.x) * mix;
-        const y = dot.y + (position.y - dot.y) * mix;
-        if (x < -DOT_RADIUS || y < -DOT_RADIUS || x > width + DOT_RADIUS || y > height + DOT_RADIUS) continue;
-        draw(x, y, 0.25 + (imageAlpha(dot) - 0.25) * position.amount * mix);
+        const imageDot = photoDots[i];
+        if (mix === 0 || !imageDot || (!dot.selected && !imageDot.selected)) {
+          // Background points shared by both modes are drawn once at full alpha.
+          draw(position.x, position.y, alpha);
+        } else {
+          if (mix < 1) draw(position.x, position.y, alpha * (1 - mix));
+          if (!imageDot.selected) draw(dot.x, dot.y, baseAlpha * mix);
+        }
       }
       context.globalAlpha = 1;
     };
@@ -110,7 +112,7 @@ export default function DotBackground() {
       const elapsed = previous ? Math.min(time - previous, 64) : 0;
       previous = time;
       progress = motion.matches ? target : advance(progress, target, elapsed / 2300);
-      photoProgress = motion.matches ? photoTarget : advance(photoProgress, photoTarget, elapsed / 2300);
+      photoProgress = motion.matches ? photoTarget : advance(photoProgress, photoTarget, elapsed / 650);
       // RAF timestamps can land just below 33.333 ms; tolerate rounding so a
       // 60 Hz display does not unnecessarily skip the next frame and run at 20 Hz.
       if (time - lastPaint >= 1000 / 30 - 0.5 || motion.matches) {
