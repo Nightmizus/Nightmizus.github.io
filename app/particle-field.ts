@@ -1,5 +1,6 @@
 export type Bounds = { x: number; y: number; size: number };
-export type AvatarSample = { size: number; luminance: Float32Array; alpha: Float32Array };
+type Segment = { x1: number; y1: number; x2: number; y2: number; length: number; opacity?: number };
+export type AvatarSample = { segments: Segment[]; length: number };
 export const DOT_RADIUS = 1.1;
 export type Dot = {
   x: number;
@@ -11,8 +12,7 @@ export type Dot = {
   selected: boolean;
   targetX: number;
   targetY: number;
-  luminance: number;
-  imageAlpha: number;
+  opacity: number;
   delay: number;
   bend: number;
 };
@@ -42,8 +42,7 @@ export function participation(x: number, y: number, bounds: Bounds, reach = boun
 }
 
 export function createDots(width: number, height: number, bounds: Bounds): Dot[] {
-  // The photo needs enough source dots to resolve tonal detail at a fixed radius.
-  const spacing = Math.max(width <= 600 ? 5 : 6, Math.sqrt(width * height / 32000));
+  const spacing = Math.max(width <= 600 ? 11 : 14, Math.sqrt(width * height / 14000));
   const dots: Dot[] = [];
   for (let y = spacing / 2, row = 0; y < height; y += spacing, row++) {
     for (let x = spacing / 2, col = 0; x < width; x += spacing, col++) {
@@ -56,7 +55,7 @@ export function createDots(width: number, height: number, bounds: Bounds): Dot[]
         choice: hash(seed + 19),
         selected: hash(seed + 19) < participation(x, y, bounds),
         targetX: x, targetY: y,
-        luminance: 0.5, imageAlpha: 1,
+        opacity: 0.82,
         delay: (1 - participation(x, y, bounds)) * 0.22,
         bend: (hash(seed + 23) - 0.5) * bounds.size * 0.12,
       });
@@ -65,31 +64,81 @@ export function createDots(width: number, height: number, bounds: Bounds): Dot[]
   return dots;
 }
 
-/** Preserve the complete image as grayscale. No edge detection or facial edits. */
+/** Thin image edges into contour segments; flat light AND dark areas stay empty. */
 export function sampleAvatar(pixels: Uint8ClampedArray, size: number): AvatarSample {
-  const luminance = new Float32Array(size * size), alpha = new Float32Array(size * size);
-  for (let i = 0; i < luminance.length; i++) {
-    luminance[i] = (pixels[i * 4] * 0.2126 + pixels[i * 4 + 1] * 0.7152 + pixels[i * 4 + 2] * 0.0722) / 255;
-    alpha[i] = pixels[i * 4 + 3] / 255;
+  const count = size * size;
+  const luminance = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const r = pixels[i * 4], g = pixels[i * 4 + 1], b = pixels[i * 4 + 2];
+    const alpha = pixels[i * 4 + 3] / 255;
+    luminance[i] = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255 * alpha + 1 - alpha;
   }
-  return { size, luminance, alpha };
-}
-
-/** Area averaging makes each dot represent its image cell without aliasing. */
-function sampleCell(avatar: AvatarSample, left: number, top: number, right: number, bottom: number): { luminance: number; alpha: number } {
-  const x1 = left * avatar.size, y1 = top * avatar.size;
-  const x2 = right * avatar.size, y2 = bottom * avatar.size;
-  let luminance = 0, alpha = 0;
-  for (let y = Math.floor(y1); y < Math.ceil(y2); y++) {
-    for (let x = Math.floor(x1); x < Math.ceil(x2); x++) {
-      const area = (Math.min(x + 1, x2) - Math.max(x, x1)) * (Math.min(y + 1, y2) - Math.max(y, y1));
-      const index = Math.min(y, avatar.size - 1) * avatar.size + Math.min(x, avatar.size - 1);
-      const weight = avatar.alpha[index] * area;
-      luminance += avatar.luminance[index] * weight;
-      alpha += weight;
+  // A small Gaussian blur suppresses JPEG texture before Sobel edge detection.
+  const kernel = [1, 4, 6, 4, 1];
+  const horizontal = new Float32Array(count), blurred = new Float32Array(count);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    for (let k = -2; k <= 2; k++) {
+      horizontal[y * size + x] += luminance[y * size + Math.max(0, Math.min(size - 1, x + k))] * kernel[k + 2] / 16;
     }
   }
-  return { luminance: alpha ? luminance / alpha : 0, alpha: alpha / ((x2 - x1) * (y2 - y1)) };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    for (let k = -2; k <= 2; k++) {
+      blurred[y * size + x] += horizontal[Math.max(0, Math.min(size - 1, y + k)) * size + x] * kernel[k + 2] / 16;
+    }
+  }
+  const magnitude = new Float32Array(count), direction = new Uint8Array(count);
+  let maximum = 0;
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+    const i = y * size + x;
+    const gx = -blurred[i - size - 1] + blurred[i - size + 1] - 2 * blurred[i - 1] + 2 * blurred[i + 1] - blurred[i + size - 1] + blurred[i + size + 1];
+    const gy = -blurred[i - size - 1] - 2 * blurred[i - size] - blurred[i - size + 1] + blurred[i + size - 1] + 2 * blurred[i + size] + blurred[i + size + 1];
+    magnitude[i] = Math.hypot(gx, gy) / 4;
+    maximum = Math.max(maximum, magnitude[i]);
+    direction[i] = (Math.round(Math.atan2(gy, gx) / (Math.PI / 4)) + 4) % 4;
+  }
+  // Non-maximum suppression makes each edge one pixel wide. Hysteresis keeps
+  // faint connected details (hair, glasses) without scattering dots in flat areas.
+  const high = Math.max(0.055, maximum * 0.18), low = high * 0.4;
+  const thin = new Float32Array(count);
+  const offsets = [1, size + 1, size, size - 1];
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+    const i = y * size + x, step = offsets[direction[i]], strength = magnitude[i];
+    if (strength >= low && strength >= magnitude[i - step] && strength > magnitude[i + step]) thin[i] = strength;
+  }
+  const visited = new Uint8Array(count), edges = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    if (visited[i] || thin[i] < high) continue;
+    const component = [i];
+    visited[i] = 1;
+    for (let head = 0; head < component.length; head++) {
+      const current = component[head], x = current % size, y = Math.floor(current / size);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (x + dx < 0 || x + dx >= size || y + dy < 0 || y + dy >= size) continue;
+        const next = current + dy * size + dx;
+        if (!visited[next] && thin[next] >= low) { visited[next] = 1; component.push(next); }
+      }
+    }
+    if (component.length >= 6) for (const index of component) edges[index] = 1;
+  }
+  const segments: Segment[] = [];
+  let length = 0;
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+    const i = y * size + x;
+    if (!edges[i]) continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) {
+      if (!edges[i + dy * size + dx]) continue;
+      // Do not draw a diagonal across an existing right-angle connection.
+      if (dx && dy && (edges[i + dx] || edges[i + dy * size])) continue;
+      const segmentLength = Math.hypot(dx, dy) / size;
+      // Opacity reflects local edge contrast only. It never affects which
+      // edges survive, target locations, dot count, or the uniform spacing.
+      const contrast = Math.min(1, (magnitude[i] + magnitude[i + dy * size + dx]) / (2 * maximum * 0.65));
+      const opacity = 0.45 + 0.5 * contrast ** 0.65;
+      segments.push({ x1: (x + 0.5) / size, y1: (y + 0.5) / size, x2: (x + dx + 0.5) / size, y2: (y + dy + 0.5) / size, length: segmentLength, opacity });
+      length += segmentLength;
+    }
+  }
+  return { segments, length };
 }
 
 /** Spatial sorting keeps nearby source dots near each other in the portrait. */
@@ -105,10 +154,24 @@ function spatialOrder(x: number, y: number): number {
 }
 
 export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds): void {
-  if (!dots.length || !avatar.size || !avatar.alpha.some(value => value > 0)) return;
-  // Recruit existing nearby dots with a continuous falloff. The finite reach
-  // leaves distant background dots in place; no particles are spawned on load.
-  const reach = bounds.size * 2;
+  if (!dots.length || !avatar.segments.length || !avatar.length) return;
+  // Longer contours need more dots, not larger dots. Widen the same smooth
+  // distance falloff until enough existing background dots can join the lines.
+  let reach = bounds.size * 1.25;
+  const maximumReach = bounds.size * 2;
+  const countAt = (radius: number) => dots.reduce((count, dot) => count + Number(dot.choice < participation(dot.x, dot.y, bounds, radius)), 0);
+  // Keep a finite catchment so distant background dots remain, even on a small
+  // screen where there are fewer dots than the full contour spacing calls for.
+  const needed = Math.min(countAt(maximumReach), Math.max(countAt(reach), Math.ceil(avatar.length * bounds.size / (DOT_RADIUS * 2 + 0.7))));
+  if (countAt(reach) < needed) {
+    let lower = reach, upper = maximumReach;
+    for (let i = 0; i < 20; i++) {
+      const middle = (lower + upper) / 2;
+      if (countAt(middle) < needed) lower = middle;
+      else upper = middle;
+    }
+    reach = upper;
+  }
   for (const dot of dots) {
     const chance = participation(dot.x, dot.y, bounds, reach);
     dot.selected = dot.choice < chance;
@@ -117,17 +180,16 @@ export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds):
     dot.targetY = dot.y;
   }
   const selected = dots.filter(dot => dot.selected);
-  if (!selected.length) return;
-  const targets: { x: number; y: number; luminance: number; alpha: number }[] = [];
-  const rows = Math.max(1, Math.round(Math.sqrt(selected.length)));
-  for (let row = 0; row < rows; row++) {
-    const columns = Math.round((row + 1) * selected.length / rows) - Math.round(row * selected.length / rows);
-    for (let column = 0; column < columns; column++) {
-      const left = column / columns, right = (column + 1) / columns;
-      const top = row / rows, bottom = (row + 1) / rows;
-      const tone = sampleCell(avatar, left, top, right, bottom);
-      targets.push({ x: (left + right) / 2, y: (top + bottom) / 2, ...tone });
+  const targets: { x: number; y: number; opacity: number }[] = [];
+  let segmentIndex = 0, traversed = 0;
+  for (let i = 0; i < selected.length; i++) {
+    const distance = (i + 0.5) * avatar.length / selected.length;
+    while (segmentIndex < avatar.segments.length - 1 && traversed + avatar.segments[segmentIndex].length < distance) {
+      traversed += avatar.segments[segmentIndex++].length;
     }
+    const segment = avatar.segments[segmentIndex];
+    const amount = (distance - traversed) / segment.length;
+    targets.push({ x: segment.x1 + (segment.x2 - segment.x1) * amount, y: segment.y1 + (segment.y2 - segment.y1) * amount, opacity: segment.opacity ?? 0.82 });
   }
   targets.sort((a, b) => spatialOrder(a.x, a.y) - spatialOrder(b.x, b.y));
   const left = Math.min(...selected.map(dot => dot.x));
@@ -139,8 +201,7 @@ export function assignAvatar(dots: Dot[], avatar: AvatarSample, bounds: Bounds):
     const target = targets[i];
     dot.targetX = bounds.x + target.x * bounds.size;
     dot.targetY = bounds.y + target.y * bounds.size;
-    dot.luminance = target.luminance;
-    dot.imageAlpha = target.alpha;
+    dot.opacity = target.opacity;
   });
 }
 
@@ -162,17 +223,11 @@ export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth:
   return ((1 + Math.cos(distance / halfWidth * Math.PI)) / 2) ** 2;
 }
 
-/** Theme-aware opacity reproduces the original light/dark ordering in both themes. */
-export function portraitOpacity(dot: Dot, dark: boolean): number {
-  const tone = Math.max(0, Math.min(1, dot.luminance));
-  return Math.max(0, Math.min(1, dot.imageAlpha)) * (dark ? tone ** 1.5 : (1 - tone) ** 0.7);
-}
-
-/** Brief, shallow dips preserve the photo's tonal structure while it twinkles. */
-export function portraitTwinkle(dot: Dot, time: number): number {
+/** A brief, smooth dip keeps contour lines readable for most of each cycle. */
+export function contourAlpha(dot: Dot, time: number): number {
   const phase = (time / dot.period + dot.phase / (Math.PI * 2)) % 1;
   const dip = Math.max(0, 1 - Math.abs(phase - 0.5) / 0.07);
-  return 1 - 0.14 * dip * dip * (3 - 2 * dip);
+  return dot.opacity * (1 - (0.48 / 0.82) * dip * dip * (3 - 2 * dip));
 }
 
 export function dotPosition(dot: Dot, progress: number): { x: number; y: number; amount: number } {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { assignAvatar, avatarBounds, portraitOpacity, portraitTwinkle, createDots, DOT_RADIUS, dotPosition, idlePulse, sampleAvatar, type AvatarSample, type Dot } from "./particle-field";
+import { assignAvatar, avatarBounds, contourAlpha, createDots, DOT_RADIUS, dotPosition, idlePulse, sampleAvatar, type AvatarSample, type Dot } from "./particle-field";
 
 export default function DotBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -18,58 +18,16 @@ export default function DotBackground() {
     let progress = 0, target = 0, frame = 0, previous = 0, lastPaint = 0;
     let disposed = false;
     let scrollFade = 1;
-    const portraitLayer = document.createElement("canvas");
-    const portraitContext = portraitLayer.getContext("2d");
-    let cachedTheme: boolean | undefined;
-
-    const cachePortrait = () => {
-      if (!portraitContext || !avatar) return;
-      const scale = Math.min(window.devicePixelRatio || 1, 2);
-      portraitLayer.width = canvas.width;
-      portraitLayer.height = canvas.height;
-      portraitContext.setTransform(scale, 0, 0, scale, 0, 0);
-      portraitContext.fillStyle = theme.matches ? "#ffffff" : "#000000";
-      for (const dot of dots) {
-        if (!dot.selected) continue;
-        portraitContext.globalAlpha = portraitOpacity(dot, theme.matches);
-        portraitContext.beginPath();
-        portraitContext.arc(dot.targetX, dot.targetY, DOT_RADIUS, 0, Math.PI * 2);
-        portraitContext.fill();
-      }
-      cachedTheme = theme.matches;
-    };
 
     const paint = (time: number) => {
       context.clearRect(0, 0, width, height);
-      context.fillStyle = theme.matches ? "#ffffff" : "#000000";
+      context.fillStyle = theme.matches ? "#f5f5f5" : "#1f1f1f";
       const amount = progress * scrollFade;
-      const settled = amount === 1 && portraitContext && avatar;
-      if (settled) {
-        if (cachedTheme !== theme.matches) cachePortrait();
-        // Cache only the same fixed-size dots, never the source bitmap. Once
-        // assembled, redraw the small flashing subset rather than the whole photo.
-        context.drawImage(portraitLayer, 0, 0, width, height);
-        if (!motion.matches) {
-          context.globalCompositeOperation = "destination-out";
-          for (const dot of dots) {
-            if (!dot.selected) continue;
-            const dip = 1 - portraitTwinkle(dot, time);
-            if (dip <= 0) continue;
-            context.globalAlpha = dip;
-            context.beginPath();
-            context.arc(dot.targetX, dot.targetY, DOT_RADIUS, 0, Math.PI * 2);
-            context.fill();
-          }
-          context.globalCompositeOperation = "source-over";
-          context.globalAlpha = 1;
-        }
-      }
       for (const dot of dots) {
-        if (settled && dot.selected) continue;
         const position = dotPosition(dot, amount);
         const pulse = idlePulse(dot, motion.matches ? 0 : time, true, width, height);
         const baseAlpha = 0.09 + pulse * (dot.peak - 0.09);
-        const portraitAlpha = portraitOpacity(dot, theme.matches) * (motion.matches ? 1 : portraitTwinkle(dot, time));
+        const portraitAlpha = motion.matches ? dot.opacity : contourAlpha(dot, time);
         context.globalAlpha = baseAlpha + (portraitAlpha - baseAlpha) * position.amount;
         context.beginPath();
         context.arc(position.x, position.y, DOT_RADIUS, 0, Math.PI * 2);
@@ -106,7 +64,7 @@ export default function DotBackground() {
       context.setTransform(scale, 0, 0, scale, 0, 0);
       const bounds = avatarBounds(width, height);
       dots = createDots(width, height, bounds);
-      if (avatar) { assignAvatar(dots, avatar, bounds); cachePortrait(); }
+      if (avatar) assignAvatar(dots, avatar, bounds);
       scrollFade = Math.max(0, 1 - window.scrollY / (height * 0.7));
       paint(performance.now());
       start();
@@ -131,8 +89,8 @@ export default function DotBackground() {
         if (!sourceContext) throw new Error("Canvas unavailable");
         sourceContext.drawImage(image, 0, 0, 256, 256);
         avatar = sampleAvatar(sourceContext.getImageData(0, 0, 256, 256).data, 256);
+        if (!avatar.segments.length) throw new Error("Avatar has no contours");
         assignAvatar(dots, avatar, avatarBounds(width, height));
-        cachePortrait();
         target = 1;
         start();
       } catch {
