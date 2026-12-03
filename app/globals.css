@@ -105,6 +105,9 @@ a {
   right: 8vw;
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 84vw;
   align-items: center;
   gap: 12px;
 }

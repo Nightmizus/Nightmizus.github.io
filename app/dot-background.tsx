@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { assignAvatar, avatarBounds, createDots, dotPosition, sampleAvatar, type AvatarSample, type Dot } from "./particle-field";
+import { assignAvatar, avatarBounds, contourAlpha, createDots, DOT_RADIUS, dotPosition, idlePulse, sampleAvatar, type AvatarSample, type Dot } from "./particle-field";
 
 export default function DotBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const toggleRef = useRef<(active: boolean) => void>(() => {});
+  const rippleRef = useRef(true);
+  const repaintRef = useRef<() => void>(() => {});
   const [active, setActive] = useState(false);
+  const [ripple, setRipple] = useState(true);
   const [imageState, setImageState] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
@@ -28,14 +31,12 @@ export default function DotBackground() {
       const amount = progress * scrollFade;
       for (const dot of dots) {
         const position = dotPosition(dot, amount);
-        const pulse = motion.matches ? 0.5 : (1 + Math.sin(time / dot.period * Math.PI * 2 + dot.phase)) / 2;
+        const pulse = idlePulse(dot, motion.matches ? 0 : time, rippleRef.current, width * 0.72, height * 0.5);
         const baseAlpha = 0.09 + pulse * (dot.peak - 0.09);
-        const shade = theme.matches ? dot.luminance ** 1.15 : (1 - dot.luminance) ** 0.8;
-        const portraitAlpha = 0.06 + shade * 0.94;
+        const portraitAlpha = motion.matches ? 0.82 : contourAlpha(dot, time);
         context.globalAlpha = baseAlpha + (portraitAlpha - baseAlpha) * position.amount;
-        const radius = 1.1 + (dot.radius - 1.1) * position.amount;
         context.beginPath();
-        context.arc(position.x, position.y, radius, 0, Math.PI * 2);
+        context.arc(position.x, position.y, DOT_RADIUS, 0, Math.PI * 2);
         context.fill();
       }
       context.globalAlpha = 1;
@@ -83,6 +84,7 @@ export default function DotBackground() {
       else start();
     };
     toggleRef.current = (assembled) => { target = assembled ? 1 : 0; start(); };
+    repaintRef.current = start;
     resize();
 
     const image = new Image();
@@ -90,11 +92,12 @@ export default function DotBackground() {
       if (disposed) return;
       try {
         const source = document.createElement("canvas");
-        source.width = source.height = 192;
+        source.width = source.height = 256;
         const sourceContext = source.getContext("2d", { willReadFrequently: true });
         if (!sourceContext) throw new Error("Canvas unavailable");
-        sourceContext.drawImage(image, 0, 0, 192, 192);
-        avatar = sampleAvatar(sourceContext.getImageData(0, 0, 192, 192).data, 192);
+        sourceContext.drawImage(image, 0, 0, 256, 256);
+        avatar = sampleAvatar(sourceContext.getImageData(0, 0, 256, 256).data, 256);
+        if (!avatar.segments.length) throw new Error("Avatar has no contours");
         assignAvatar(dots, avatar, avatarBounds(width, height));
         setImageState("ready");
         start();
@@ -114,6 +117,7 @@ export default function DotBackground() {
       image.onload = null;
       image.onerror = null;
       toggleRef.current = () => {};
+      repaintRef.current = () => {};
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", scroll);
       document.removeEventListener("visibilitychange", visibility);
@@ -129,6 +133,20 @@ export default function DotBackground() {
         <button
           type="button"
           className="avatar-test-button"
+          aria-pressed={!ripple}
+          aria-controls="avatar-dots"
+          onClick={() => {
+            const next = !ripple;
+            setRipple(next);
+            rippleRef.current = next;
+            repaintRef.current();
+          }}
+        >
+          {ripple ? "Test random twinkle" : "Restore ripples"}
+        </button>
+        <button
+          type="button"
+          className="avatar-test-button"
           aria-pressed={active}
           aria-controls="avatar-dots"
           disabled={imageState !== "ready"}
@@ -141,7 +159,7 @@ export default function DotBackground() {
           {imageState === "loading" ? "Loading avatar…" : active ? "Reset dots" : "Test avatar"}
         </button>
         <span role="status" className={imageState === "error" ? "avatar-error" : "sr-only"}>
-          {imageState === "error" ? "Avatar could not be loaded. Reload to try again." : active ? "The background dots are forming my avatar." : ""}
+          {imageState === "error" ? "Avatar could not be loaded. Reload to try again." : active ? "The background dots are tracing my avatar's contours." : ripple ? "Ripple twinkle is active." : "Random twinkle is active."}
         </span>
       </div>
     </>
