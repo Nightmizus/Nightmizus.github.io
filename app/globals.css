@@ -82,7 +82,7 @@ a {
 .homepage {
   position: relative;
   isolation: isolate;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 400;
   line-height: 1.85;
   overflow-wrap: anywhere;
@@ -132,7 +132,7 @@ a {
 .homepage a,
 .homepage summary {
   text-decoration-line: underline;
-  text-decoration-color: var(--line-strong);
+  text-decoration-color: color-mix(in srgb, currentColor 22%, transparent);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
@@ -140,7 +140,7 @@ a {
 @media (hover: hover) {
   .homepage a:hover,
   .homepage summary:hover {
-    text-decoration-color: var(--text);
+    text-decoration-color: color-mix(in srgb, currentColor 38%, transparent);
   }
 }
 
@@ -191,9 +191,12 @@ a {
 
 .directory {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* The right edge follows the longest Friends text, not an empty equal-width
+     column. Distribute the remaining width into two equal, flexible gutters. */
+  grid-template-columns: fit-content(13.5em) fit-content(13.5em) max-content;
+  justify-content: space-between;
   align-items: start;
-  gap: 32px;
+  gap: 24px;
 }
 
 .homepage h2 {
