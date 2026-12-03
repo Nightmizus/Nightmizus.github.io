@@ -100,6 +100,34 @@ test("contour extraction leaves both dark and light flat interiors empty", () =>
   }
 });
 
+test("parallel contours keep regular dot spacing instead of raster-order gaps", () => {
+  const size = 96, pixels = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (let y = 12; y < 84; y++) for (let x = 8; x < 88; x++) {
+    if ((x - 8) % 16 >= 6) continue;
+    const index = (y * size + x) * 4;
+    pixels[index] = pixels[index + 1] = pixels[index + 2] = 0;
+  }
+  const avatar = sampleAvatar(pixels, size);
+  const bounds = { x: 40, y: 30, size: 240 };
+  const dots = createDots(320, 568, bounds).filter((_, index) => index % 8 === 0);
+  assignAvatar(dots, avatar, bounds);
+  const lines = new Map();
+  for (const dot of dots.filter(dot => dot.selected)) {
+    const y = (dot.targetY - bounds.y) / bounds.size;
+    if (y < 0.2 || y > 0.8) continue;
+    const x = dot.targetX.toFixed(4);
+    if (!lines.has(x)) lines.set(x, []);
+    lines.get(x).push(dot.targetY);
+  }
+  const longLines = [...lines.values()].filter(points => points.length > 8);
+  assert.equal(longLines.length, 10, "both edges of all five bars remain readable");
+  for (const points of longLines) {
+    points.sort((a, b) => a - b);
+    const gaps = points.slice(1).map((point, i) => point - points[i]);
+    assert.ok(Math.max(...gaps) / Math.min(...gaps) < 1.05, "each continuous stroke has even point spacing");
+  }
+});
+
 test("long contours recruit more nearby background dots without adding particles", () => {
   const bounds = avatarBounds(1440, 900);
   const dots = createDots(1440, 900, bounds);
@@ -195,9 +223,9 @@ test("twinkling preserves each contour dot's own opacity with only brief dips", 
   for (const opacity of [0.3, 0.6, 0.95]) {
     const dot = { phase: 0, period: 4000, opacity };
     const values = Array.from({ length: 1000 }, (_, i) => contourAlpha(dot, i * 4));
-    assert.ok(Math.min(...values) >= opacity * 0.42 - 1e-8 && Math.min(...values) < opacity * 0.5);
+    assert.ok(Math.min(...values) >= opacity * 0.72 - 1e-8 && Math.min(...values) < opacity * 0.8);
     assert.equal(Math.max(...values), opacity);
     assert.ok(values.filter(value => value === opacity).length >= 850);
-    assert.ok(values.filter(value => value < opacity * 0.7).length < 100);
+    assert.ok(values.filter(value => value < opacity * 0.85).length < 100);
   }
 });

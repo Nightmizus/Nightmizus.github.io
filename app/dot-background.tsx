@@ -84,12 +84,12 @@ export default function DotBackground() {
       if (disposed) return;
       try {
         const source = document.createElement("canvas");
-        source.width = source.height = 256;
+        source.width = source.height = 192;
         const sourceContext = source.getContext("2d", { willReadFrequently: true });
         if (!sourceContext) throw new Error("Canvas unavailable");
-        sourceContext.drawImage(image, 0, 0, 256, 256);
-        // This portrait's eyes, glasses and face need more emphasis than its texture.
-        avatar = sampleAvatar(sourceContext.getImageData(0, 0, 256, 256).data, 256, { x: 0.50, y: 0.585, radiusX: 0.17, radiusY: 0.115 });
+        sourceContext.drawImage(image, 0, 0, 192, 192);
+        // Sample structural contours without spending dots on fine image texture.
+        avatar = sampleAvatar(sourceContext.getImageData(0, 0, 192, 192).data, 192, { x: 0.50, y: 0.585, radiusX: 0.17, radiusY: 0.115 });
         if (!avatar.segments.length) throw new Error("Avatar has no contours");
         assignAvatar(dots, avatar, avatarBounds(width, height));
         target = 1;

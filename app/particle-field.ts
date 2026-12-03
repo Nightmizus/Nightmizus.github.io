@@ -43,7 +43,10 @@ export function participation(x: number, y: number, bounds: Bounds, reach = boun
 }
 
 export function createDots(width: number, height: number, bounds: Bounds): Dot[] {
-  const spacing = Math.max(width <= 600 ? 11 : 14, Math.sqrt(width * height / 14000));
+  // The larger mobile portrait needs enough real background dots to trace
+  // continuous lines, including on short screens.
+  const mobileSpacing = Math.max(7, Math.min(9, width / 45));
+  const spacing = Math.max(width <= 600 ? mobileSpacing : 14, Math.sqrt(width * height / 14000));
   const dots: Dot[] = [];
   for (let y = spacing / 2, row = 0; y < height; y += spacing, row++) {
     for (let x = spacing / 2, col = 0; x < width; x += spacing, col++) {
@@ -170,7 +173,6 @@ export function sampleAvatar(pixels: Uint8ClampedArray, size: number, focus?: Po
     if (edges[y * size + x]) importance[y * size + x] = importanceAt(x, y);
   }
   const segments: Segment[] = [];
-  let length = 0;
   for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
     const i = y * size + x;
     if (!edges[i]) continue;
@@ -186,10 +188,70 @@ export function sampleAvatar(pixels: Uint8ClampedArray, size: number, focus?: Po
         length: segmentLength, weight: 0.35 + 1.25 * salience ** 1.5,
         opacity: 0.18 + 0.78 * salience ** 0.85,
       });
-      length += segmentLength;
     }
   }
-  return { segments, length };
+  const contours = traceContours(segments, size);
+  return { segments: contours, length: contours.reduce((sum, segment) => sum + segment.length, 0) };
+}
+
+/** Follow connected strokes before placing dots. Raster-order sampling breaks
+ * neighboring contours into unrelated fragments when the dot budget is small. */
+function traceContours(segments: Segment[], size: number): Segment[] {
+  const vertex = (x: number, y: number) => Math.round(y * size - 0.5) * size + Math.round(x * size - 0.5);
+  const adjacent = new Map<number, number[]>();
+  segments.forEach((segment, index) => {
+    for (const key of [vertex(segment.x1, segment.y1), vertex(segment.x2, segment.y2)]) {
+      const links = adjacent.get(key) ?? [];
+      links.push(index);
+      adjacent.set(key, links);
+    }
+  });
+  const visited = new Uint8Array(segments.length);
+  const contours: Segment[] = [];
+  const walk = (start: number, first: number) => {
+    const stroke: Segment[] = [];
+    let current = start, index = first;
+    while (!visited[index]) {
+      visited[index] = 1;
+      const segment = segments[index];
+      const forward = vertex(segment.x1, segment.y1) === current;
+      const line = forward ? segment : { ...segment, x1: segment.x2, y1: segment.y2, x2: segment.x1, y2: segment.y1 };
+      stroke.push(line);
+      current = vertex(line.x2, line.y2);
+      let next = -1, straightest = -0.3;
+      for (const candidate of adjacent.get(current) ?? []) {
+        if (visited[candidate]) continue;
+        const other = segments[candidate];
+        const ahead = vertex(other.x1, other.y1) === current;
+        const dx = (ahead ? other.x2 : other.x1) - line.x2;
+        const dy = (ahead ? other.y2 : other.y1) - line.y2;
+        const alignment = ((line.x2 - line.x1) * dx + (line.y2 - line.y1) * dy) / line.length / other.length;
+        if (alignment > straightest) { next = candidate; straightest = alignment; }
+      }
+      if (next < 0) break;
+      index = next;
+    }
+    const length = stroke.reduce((sum, segment) => sum + segment.length, 0);
+    const importance = stroke.reduce((sum, segment) => sum + segment.opacity * segment.length, 0) / length;
+    // Remove whole tiny texture strokes, rather than making every line patchy.
+    if (length * size < 7 && !(importance > 0.85 && length * size >= 3)) return;
+    const salience = Math.max(0, Math.min(1, (importance - 0.18) / 0.78));
+    const points = [{ x: stroke[0].x1, y: stroke[0].y1 }, ...stroke.map(segment => ({ x: segment.x2, y: segment.y2 }))];
+    const smooth = points.map((point, i) => i === 0 || i === points.length - 1 ? point : {
+      x: (points[i - 1].x + point.x * 2 + points[i + 1].x) / 4,
+      y: (points[i - 1].y + point.y * 2 + points[i + 1].y) / 4,
+    });
+    for (let i = 1; i < smooth.length; i++) {
+      const a = smooth[i - 1], b = smooth[i];
+      const segmentLength = Math.hypot(b.x - a.x, b.y - a.y);
+      if (!segmentLength) continue;
+      contours.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, length: segmentLength, weight: 0.9 + salience * 0.3, opacity: 0.62 + salience * 0.36 });
+    }
+  };
+  // Trace endpoints first, then any remaining closed loops and branches.
+  for (const [key, links] of adjacent) if (links.length === 1 && !visited[links[0]]) walk(key, links[0]);
+  segments.forEach((segment, index) => { if (!visited[index]) walk(vertex(segment.x1, segment.y1), index); });
+  return contours;
 }
 
 /** Spatial sorting keeps nearby source dots near each other in the portrait. */
@@ -280,7 +342,7 @@ export function idlePulse(dot: Dot, time: number, sweep: boolean, viewportWidth:
 export function contourAlpha(dot: Dot, time: number): number {
   const phase = (time / dot.period + dot.phase / (Math.PI * 2)) % 1;
   const dip = Math.max(0, 1 - Math.abs(phase - 0.5) / 0.07);
-  return dot.opacity * (1 - 0.58 * dip * dip * (3 - 2 * dip));
+  return dot.opacity * (1 - 0.28 * dip * dip * (3 - 2 * dip));
 }
 
 export function dotPosition(dot: Dot, progress: number): { x: number; y: number; amount: number } {
