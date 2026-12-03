@@ -1,3 +1,5 @@
+import DotBackground from "./dot-background";
+
 const websites = [
   {
     name: "AIchemy",
@@ -74,6 +76,7 @@ export default function Home() {
     <>
       <a className="skip-link" href="#content">Skip to content</a>
       <main className="homepage" id="content">
+        <DotBackground />
         <header className="introduction" aria-labelledby="intro-title">
           <div className="introduction-copy">
             <h1 id="intro-title">Mizusumi / 水澄Mizu</h1>
