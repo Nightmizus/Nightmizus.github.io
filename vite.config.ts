@@ -1,7 +1,41 @@
+import { resolve } from "node:path";
 import vinext from "vinext";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
+import { syncPortraitManifest } from "./scripts/portrait-manifest.mjs";
+
+function portraitManifest(): Plugin {
+  let root = process.cwd();
+  let portraitDir = resolve(root, "public", "portrait");
+
+  const sync = () => {
+    syncPortraitManifest(root);
+  };
+
+  return {
+    name: "portrait-manifest",
+    configResolved(config) {
+      root = config.root;
+      portraitDir = resolve(root, "public", "portrait");
+    },
+    buildStart() {
+      sync();
+    },
+    configureServer(server) {
+      sync();
+      server.watcher.add(portraitDir);
+      const onFileEvent = (filePath: string) => {
+        if (resolve(filePath).startsWith(portraitDir)) {
+          sync();
+        }
+      };
+      server.watcher.on("add", onFileEvent);
+      server.watcher.on("change", onFileEvent);
+      server.watcher.on("unlink", onFileEvent);
+    },
+  };
+}
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -47,6 +81,7 @@ export default defineConfig(async () => {
       ? { watch: { useFsEvents: false, usePolling: true } }
       : undefined,
     plugins: [
+      portraitManifest(),
       vinext(),
       sites(),
       cloudflare({

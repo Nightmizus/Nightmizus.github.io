@@ -1,87 +1,14 @@
+import Link from "next/link";
 import DotBackground from "./dot-background";
-
-const websites = [
-  {
-    name: "AIchemy",
-    href: "https://aichemy.club",
-    description: "An AI club at SDSZ.",
-  },
-  {
-    name: "GeoGuessr Map",
-    href: "https://map.mizusumi.com",
-    description: "A map for learning regional and country clues.",
-  },
-  {
-    name: "Music Mizu",
-    href: "https://music.mizusumi.com",
-    description: "A community for sharing music, maintained by shi_zwd.",
-  },
-  {
-    name: "Cowtypes",
-    href: "https://cowtypes.mizusumi.com",
-    description: "A typing trainer by PrintfCow with an endless mode.",
-  },
-  {
-    name: "Complexweeper",
-    href: "/Complexweeper/",
-    description: "A minesweeper game with complex numbers.",
-  },
-];
-
-const projects = [
-  {
-    name: "AIchemyHatchery",
-    href: "https://github.com/Nightmizus/AIchemyHatchery",
-    description: "An AI website builder for students and clubs.",
-  },
-  {
-    name: "NeuroMex",
-    href: "https://github.com/Nightmizus/NeuroMex",
-    description: "AI-assisted video editing tools for desktop.",
-  },
-  {
-    name: "AnimeFaceCrop",
-    href: "https://github.com/Nightmizus/AnimeFaceCrop",
-    description: "Extract front and profile portraits from videos.",
-  },
-  {
-    name: "MizuLauncherAura",
-    href: "https://github.com/Nightmizus/MizuLauncherAura",
-    description: "An AI-powered Minecraft launcher concept.",
-  },
-];
-
-const friends = [
-  { name: "Groovin", href: "https://groovin.cn" },
-  { name: "Echomirix", href: "https://echomirix.top" },
-  { name: "Ruixiuzhang", href: "https://ruixiuzhang.com" },
-];
-
-type TextLink = {
-  name: string;
-  href: string;
-  description: string;
-};
-
-function LinkList({ items }: { items: TextLink[] }) {
-  return (
-    <ul className="text-list">
-      {items.map((item) => (
-        <li key={item.name}>
-          <a href={item.href}>{item.name}</a>
-          <p>{item.description}</p>
-        </li>
-      ))}
-    </ul>
-  );
-}
+import portrait from "./portrait.generated.json";
+import { friends, projects } from "./site-data";
 
 export default function Home() {
   return (
     <>
       <a className="skip-link" href="#content">Skip to content</a>
       <main className="homepage" id="content">
-        <DotBackground />
+        <DotBackground src={portrait.src} maskSrc={portrait.maskSrc} />
         <header className="introduction" aria-labelledby="intro-title">
           <div className="introduction-copy">
             <h1 id="intro-title">Mizusumi / 水澄Mizu</h1>
@@ -92,18 +19,29 @@ export default function Home() {
         </header>
 
         <div className="homepage-content" id="more">
-          <div className="directory">
-            <section id="websites" aria-labelledby="websites-title">
-              <h2 id="websites-title">Websites</h2>
-              <LinkList items={websites} />
-            </section>
+          <section className="about" id="about" aria-label="About">
+            <p>
+              I&apos;m a high school student exploring machine learning &amp; AI across
+              disciplines—building hands-on tools across video (
+              <a href="https://github.com/Nightmizus/NeuroMex">NeuroMex</a>), web (
+              <a href="https://github.com/Nightmizus/AIchemyHatchery">AIchemyHatchery</a>), and
+              student projects with <a href="https://aichemy.club">AIchemy</a>. Beyond code, I make
+              videos on <a href="https://space.bilibili.com/1023885059">Bilibili</a>. Most of my
+              ongoing experiments live on <a href="https://github.com/Nightmizus">GitHub</a>.
+            </p>
+          </section>
 
-            <section id="repositories" aria-labelledby="projects-title">
-              <h2 id="projects-title">Projects</h2>
-              <LinkList items={projects} />
-            </section>
-
-          </div>
+          <section className="projects-section" id="projects" aria-labelledby="projects-title">
+            <h2 id="projects-title">Projects</h2>
+            <ul className="project-grid">
+              {projects.map((item) => (
+                <li key={item.name}>
+                  <a href={item.href}>{item.name}</a>
+                  <p>{item.description}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
 
           <section className="connect" aria-labelledby="connect-title">
             <h2 id="connect-title">Contact</h2>
@@ -115,14 +53,22 @@ export default function Home() {
           </section>
 
           <footer className="homepage-footer">
-            <section className="footer-friends" id="friends" aria-labelledby="friends-title">
-              <h2 id="friends-title">Friends</h2>
-              <ul>
-                {friends.map((friend) => (
-                  <li key={friend.name}><a href={friend.href}>{friend.name}</a></li>
-                ))}
-              </ul>
-            </section>
+            <div className="footer-nav-rows">
+              <div className="footer-row">
+                <span className="footer-label">Sites</span>
+                <Link className="footer-portal-link" href="/sites/">
+                  Hosted sites &amp; directory <span aria-hidden="true">→</span>
+                </Link>
+              </div>
+              <section className="footer-row footer-friends" id="friends" aria-labelledby="friends-title">
+                <h2 className="footer-label" id="friends-title">Friends</h2>
+                <ul>
+                  {friends.map((friend) => (
+                    <li key={friend.name}><a href={friend.href}>{friend.name}</a></li>
+                  ))}
+                </ul>
+              </section>
+            </div>
             <div className="footer-meta">
               <span>© 2026 Mizusumi</span>
               <a href="https://github.com/Nightmizus/Nightmizus.github.io">Source code</a>

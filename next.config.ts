@@ -1,4 +1,7 @@
 import type { NextConfig } from "next";
+import { syncPortraitManifest } from "./scripts/portrait-manifest.mjs";
+
+syncPortraitManifest();
 
 const isGitHubPagesBuild = process.env.GITHUB_PAGES === "true";
 

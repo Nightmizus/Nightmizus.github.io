@@ -1,4 +1,22 @@
-# vinext-starter
+# Mizusumi Homepage (`Nightmizus.github.io`)
+
+## 更换主页图片（通用）
+
+只需把图片放到 `public/portrait/` 目录即可更换主页的点阵头像/插画与站点图标，无需修改代码：
+
+1. 删除 `public/portrait/` 里旧的图片（以及不再需要的 `*-mask.*` 遮罩文件）。
+2. 将新图片放入 `public/portrait/`（支持 `.png`、`.jpg`、`.jpeg`、`.webp`、`.avif`、`.gif`、`.svg`，任意文件名、任意宽高比）。
+   - 如果目录中有多张图片，优先使用名为 `portrait.<后缀>` 的文件；否则按文件名排序取第一张。
+3. 遮罩自动适配：
+   - 透明图（PNG / WebP / SVG）直接使用自身透明通道；
+   - 纯色背景图自动识别并去除外围背景；
+   - 满画幅照片自动保留画面并柔和羽化边缘；
+   - 如需手工精细遮罩，可额外放置 `<图片名>-mask.png` 或通用 `mask.png`。
+4. 提交并推送到 `main` 后，GitHub Actions 会自动重新生成清单并部署到 GitHub Pages（本地 `npm run dev` 会实时监听 `public/portrait/` 自动更新）。
+
+---
+
+## Starter Notes (vinext)
 
 A clean full-stack starter running on
 [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and

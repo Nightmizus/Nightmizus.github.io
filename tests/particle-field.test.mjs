@@ -7,66 +7,8 @@ const source = await readFile(new URL("../app/particle-field.ts", import.meta.ur
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
 });
-const { avatarBounds, createDots, createPhotoDots, dotPosition, idlePulse, participation, PHOTO_SPACING, portraitPulse, samplePhoto } =
+const { avatarBounds, containRect, createPhotoDots, dotPosition, MAX_SAMPLE_SIZE, PHOTO_SPACING, portraitPulse, samplePhoto } =
   await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
-
-test("participation includes the whole portrait and falls smoothly with distance", () => {
-  const bounds = { x: 200, y: 100, size: 300 };
-  for (const [x, y] of [[200, 100], [500, 400], [350, 250]]) {
-    assert.equal(participation(x, y, bounds), 1);
-  }
-  let previous = 1;
-  for (let offset = 1; offset <= 400; offset++) {
-    const current = participation(500 + offset, 250, bounds);
-    assert.ok(current <= previous && current >= 0);
-    assert.ok(previous - current < 0.007, "no abrupt probability bands");
-    previous = current;
-  }
-  assert.equal(previous, 0);
-});
-
-test("every point inside is selected, and distant points remain at home", () => {
-  const bounds = avatarBounds(1440, 900);
-  const dots = createDots(1440, 900, bounds);
-  assert.deepEqual(dots, createDots(1440, 900, bounds));
-  assert.ok(dots.length > 6000);
-  let inside = 0, distant = 0;
-  for (const dot of dots) {
-    const p = participation(dot.x, dot.y, bounds);
-    if (p === 1) { assert.equal(dot.selected, true); inside++; }
-    if (p === 0) { assert.equal(dot.selected, false); distant++; }
-  }
-  assert.ok(inside > 1000 && distant > 0);
-});
-
-test("wider idle waves stay curved, tilted, and slow; random mode stays independent", () => {
-  const dot = { x: 150, y: 200, phase: 0, period: 4000 };
-  const crest = (x, time = 0, near = 200) => {
-    let bestY = 0, maximum = 0;
-    for (let y = Math.max(0, near - 100); y < Math.min(900, near + 100); y++) {
-      const pulse = idlePulse({ ...dot, x, y }, time, true, 1440, 900);
-      if (pulse > maximum) { maximum = pulse; bestY = y; }
-    }
-    assert.ok(maximum > 0.999);
-    return bestY;
-  };
-  const rows = [];
-  let trackedY = 200;
-  for (let x = 216; x <= 1080; x += 24) {
-    trackedY = crest(x, 0, trackedY);
-    if (x % 216 === 0) rows.push(trackedY);
-  }
-  assert.ok(rows[4] - rows[0] > 200, "the wave crosses the viewport diagonally");
-  assert.ok(rows.some((y, i) => Math.abs(y - (rows[0] + (rows[4] - rows[0]) * i / 4)) > 30), "the crest visibly bends rather than following a straight line");
-  const later = crest(648, 1000, rows[2]);
-  assert.ok(later - rows[2] > 10 && later - rows[2] < 60, "the wave continues to move slowly");
-  const column = Array.from({ length: 900 }, (_, y) => idlePulse({ ...dot, x: 648, y }, 0, true, 1440, 900));
-  assert.ok(column.filter((value, i) => value > 0.999 && value > column[i - 1] && value >= column[i + 1]).length >= 2, "the wider waves still repeat across the viewport");
-  assert.ok(idlePulse({ ...dot, x: 648, y: rows[2] }, 17000, true, 1440, 900) > 0.999, "the next crest takes 1.7 times longer at the same 28 px/s speed");
-  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 10000, true, 1440, 900), 0, "the old ten-second crest is now between waves");
-  assert.equal(idlePulse({ ...dot, x: 648, y: rows[2] }, 8500, true, 1440, 900), 0, "adjacent waves retain a clear trough");
-  assert.notEqual(idlePulse(dot, 0, false, 1440, 900), idlePulse({ ...dot, phase: 2 }, 0, false, 1440, 900));
-});
 
 test("portrait dots have a short dim interval and stay bright for most of each cycle", () => {
   const dot = { phase: 0, period: 4000 };
@@ -92,17 +34,23 @@ const photoFixture = () => {
   return samplePhoto(pixels, mask, size);
 };
 
-test("image targets keep a fixed pitch and masked silhouette regardless of particle supply", () => {
+test("every portrait dot starts outside the viewport, assembles cleanly on a fixed lattice, and flies directly offscreen", () => {
   const sample = photoFixture();
   for (const [width, height] of [[390, 844], [1440, 900]]) {
     const bounds = avatarBounds(width, height);
-    const supplied = createDots(width, height, bounds);
-    const first = createPhotoDots(supplied, sample, bounds, width, height);
-    const empty = createPhotoDots([], sample, bounds, width, height);
-    const targets = dots => dots.filter(dot => dot.selected).map(({ targetX, targetY, darkOpacity, lightOpacity }) => ({ targetX, targetY, darkOpacity, lightOpacity })).sort((a, b) => a.targetX - b.targetX || a.targetY - b.targetY);
-    assert.deepEqual(targets(first), targets(empty), "a shortage adds particles instead of changing the image lattice");
-    assert.ok(first.length > supplied.length, "image needs supplemental dots");
-    for (const dot of first.filter(dot => dot.selected)) {
+    const dots = createPhotoDots(sample, bounds, width, height);
+    assert.deepEqual(dots, createPhotoDots(sample, bounds, width, height), "generation is deterministic");
+    assert.ok(dots.length > 1000);
+
+    let left = 0, right = 0, top = 0, bottom = 0;
+    for (const dot of dots) {
+      const outside = dot.x < -30 || dot.y < -30 || dot.x > width + 30 || dot.y > height + 30;
+      assert.ok(outside, "every particle home lies strictly outside the screen");
+      if (dot.x < 0) left++;
+      if (dot.x > width) right++;
+      if (dot.y < 0) top++;
+      if (dot.y > height) bottom++;
+
       const col = (dot.targetX - bounds.x) / PHOTO_SPACING - 0.5;
       const row = (dot.targetY - bounds.y) / PHOTO_SPACING - 0.5;
       assert.ok(Math.abs(col - Math.round(col)) < 1e-8);
@@ -110,61 +58,102 @@ test("image targets keep a fixed pitch and masked silhouette regardless of parti
       const u = (dot.targetX - bounds.x) / bounds.size, v = (dot.targetY - bounds.y) / bounds.size;
       assert.ok(Math.hypot(u - 0.5, v - 0.5) < 0.43, "transparent corners never become a square portrait");
       assert.ok(dot.darkOpacity >= 0 && dot.darkOpacity <= 1 && dot.lightOpacity >= 0 && dot.lightOpacity <= 1);
-    }
-  }
-});
 
-test("supplemental particles start outside, reach the image, and return outside without mutating background dots", () => {
-  const width = 390, height = 844, bounds = avatarBounds(width, height);
-  const dots = createDots(width, height, bounds);
-  const original = structuredClone(dots);
-  const result = createPhotoDots(dots, photoFixture(), bounds, width, height);
-  assert.deepEqual(dots, original, "original background origins are preserved");
-  for (const [i, dot] of result.entries()) {
-    if (i < dots.length) {
-      assert.equal(dot.x, dots[i].x);
-      assert.equal(dot.y, dots[i].y);
-    } else {
-      assert.ok(dot.x < 0 || dot.y < 0 || dot.x > width || dot.y > height);
-      assert.equal(dot.selected, true);
-      const home = dotPosition(dot, 0), formed = dotPosition(dot, 1);
-      assert.equal(home.x, dot.x); assert.equal(home.y, dot.y);
+      const offscreen = dotPosition(dot, 0);
+      assert.equal(offscreen.x, dot.x);
+      assert.equal(offscreen.y, dot.y);
+      assert.equal(offscreen.amount, 0);
+
+      const formed = dotPosition(dot, 1);
       assert.ok(Math.abs(formed.x - dot.targetX) < 1e-8 && Math.abs(formed.y - dot.targetY) < 1e-8);
+      assert.equal(formed.amount, 1);
     }
+
+    assert.ok(left > 0 && right > 0 && top > 0 && bottom > 0, "particles disperse off all four screen edges");
   }
-  assert.deepEqual(createPhotoDots(dots, photoFixture(), bounds, width, height), result, "rebuilding does not accumulate particles");
 });
 
-test("neighboring particles travel independently instead of moving in image tiles", () => {
+test("neighboring portrait dots fly independently instead of moving in blocks", () => {
   const width = 1440, height = 900, bounds = avatarBounds(width, height);
-  const background = createDots(width, height, bounds);
-  const dots = createPhotoDots(background, photoFixture(), bounds, width, height);
-  const selected = new Map(dots.slice(0, background.length).filter(dot => dot.selected).map(dot => [`${dot.x},${dot.y}`, dot]));
+  const dots = createPhotoDots(photoFixture(), bounds, width, height);
   let pairs = 0, clustered = 0, synchronized = 0;
-  for (const dot of selected.values()) {
-    const neighbor = selected.get(`${dot.x + 14},${dot.y}`);
-    if (!neighbor) continue;
+  for (let i = 1; i < dots.length; i++) {
+    const prev = dots[i - 1], curr = dots[i];
+    if (Math.abs(prev.targetY - curr.targetY) > 1e-6 || Math.abs(curr.targetX - prev.targetX - PHOTO_SPACING) > 1e-6) continue;
     pairs++;
-    if (Math.hypot(dot.targetX - neighbor.targetX, dot.targetY - neighbor.targetY) < bounds.size * 0.08) clustered++;
-    if (Math.abs(dot.delay - neighbor.delay) < 0.01) synchronized++;
+    if (Math.hypot(prev.x - curr.x, prev.y - curr.y) < bounds.size * 0.2) clustered++;
+    if (Math.abs(prev.delay - curr.delay) < 0.01) synchronized++;
   }
   assert.ok(pairs > 1000);
-  assert.ok(clustered / pairs < 0.1, "adjacent source points disperse across the image instead of carrying a tile");
-  assert.ok(synchronized / pairs < 0.2, "neighbors do not all start and stop together");
-  for (const dot of dots.filter(dot => dot.selected)) {
-    const start = dotPosition(dot, 0), end = dotPosition(dot, 1);
-    assert.equal(start.x, dot.x); assert.equal(start.y, dot.y);
-    assert.ok(Math.abs(end.x - dot.targetX) < 1e-8 && Math.abs(end.y - dot.targetY) < 1e-8, "independent paths preserve the final image exactly");
-  }
+  assert.ok(clustered / pairs < 0.15, "adjacent portrait dots fly off to independent offscreen origins");
+  assert.ok(synchronized / pairs < 0.2, "neighbors leave and arrive at staggered times");
 });
 
 test("image mode uses luminance only for opacity, retaining both pale and dark foreground", () => {
   const sample = photoFixture(), bounds = { x: 0, y: 0, size: 160 };
-  const dots = createPhotoDots([], sample, bounds, 400, 400);
+  const dots = createPhotoDots(sample, bounds, 400, 400);
   const left = dots.filter(dot => dot.targetX < 60), right = dots.filter(dot => dot.targetX > 100);
-  const mean = (dots, field) => dots.reduce((sum, dot) => sum + dot[field], 0) / dots.length;
+  const mean = (items, field) => items.reduce((sum, dot) => sum + dot[field], 0) / items.length;
   assert.ok(mean(left, "lightOpacity") > mean(right, "lightOpacity"));
   assert.ok(mean(left, "darkOpacity") < mean(right, "darkOpacity"));
   const blank = { ...sample, coverage: new Float32Array(sample.size * sample.size) };
-  assert.deepEqual(createPhotoDots([], blank, bounds, 400, 400), []);
+  assert.deepEqual(createPhotoDots(blank, bounds, 400, 400), []);
+});
+
+test("containRect preserves aspect ratio and caps oversized images", () => {
+  assert.deepEqual(containRect(400, 400), { size: 400, x: 0, y: 0, width: 400, height: 400 });
+  assert.deepEqual(containRect(800, 400, 400), { size: 400, x: 0, y: 100, width: 400, height: 200 });
+  assert.deepEqual(containRect(300, 600, 400), { size: 400, x: 100, y: 0, width: 200, height: 400 });
+  const capped = containRect(4000, 2000);
+  assert.equal(capped.size, MAX_SAMPLE_SIZE);
+  assert.equal(capped.width, MAX_SAMPLE_SIZE);
+  assert.equal(capped.height, MAX_SAMPLE_SIZE / 2);
+});
+
+test("samplePhoto without explicit mask preserves alpha cutouts", () => {
+  const size = 48;
+  const pixels = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    const inside = Math.hypot(x - size / 2, y - size / 2) < size * 0.35;
+    pixels[i] = 180;
+    pixels[i + 1] = 180;
+    pixels[i + 2] = 180;
+    pixels[i + 3] = inside ? 255 : 0;
+  }
+  const sample = samplePhoto(pixels, null, size);
+  assert.equal(sample.coverage[0], 0);
+  assert.equal(sample.coverage[(size / 2) * size + (size / 2)], 1);
+});
+
+test("samplePhoto without explicit mask removes uniform light or dark backgrounds", () => {
+  for (const [bg, fg] of [[252, 40], [12, 220]]) {
+    const size = 48;
+    const pixels = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const inside = Math.hypot(x - size / 2, y - size / 2) < size * 0.3;
+      const v = inside ? fg : bg;
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = v;
+      pixels[i + 3] = 255;
+    }
+    const sample = samplePhoto(pixels, undefined, size);
+    assert.equal(sample.coverage[0], 0, `corner background (${bg}) is removed`);
+    assert.equal(sample.coverage[(size / 2) * size + (size / 2)], 1, `center subject (${fg}) is kept`);
+  }
+});
+
+test("samplePhoto without explicit mask retains full-bleed multi-color scenes with soft corners", () => {
+  const size = 64;
+  const pixels = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    pixels[i] = Math.round((x / (size - 1)) * 255);
+    pixels[i + 1] = Math.round((y / (size - 1)) * 255);
+    pixels[i + 2] = Math.round(((x + y) / (2 * (size - 1))) * 255);
+    pixels[i + 3] = 255;
+  }
+  const sample = samplePhoto(pixels, null, size);
+  assert.equal(sample.coverage[(size / 2) * size + (size / 2)], 1, "center of full-bleed photo stays opaque");
+  assert.ok(sample.coverage[0] < 0.2, "outer corner feathers smoothly");
 });
