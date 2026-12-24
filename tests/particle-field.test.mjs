@@ -7,7 +7,7 @@ const source = await readFile(new URL("../app/particle-field.ts", import.meta.ur
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
 });
-const { avatarBounds, containRect, createPhotoDots, dotPosition, MAX_SAMPLE_SIZE, PHOTO_SPACING, portraitPulse, samplePhoto } =
+const { avatarBounds, containRect, createPhotoDots, dotPosition, ENTRY_DURATION_MS, MAX_SAMPLE_SIZE, PHOTO_SPACING, portraitPulse, samplePhoto } =
   await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 
 test("portrait dots have a short dim interval and stay bright for most of each cycle", () => {
@@ -44,7 +44,7 @@ test("every portrait dot starts outside the viewport, assembles cleanly on a fix
 
     let left = 0, right = 0, top = 0, bottom = 0;
     for (const dot of dots) {
-      const outside = dot.x < -30 || dot.y < -30 || dot.x > width + 30 || dot.y > height + 30;
+      const outside = dot.x < -20 || dot.y < -20 || dot.x > width + 20 || dot.y > height + 20;
       assert.ok(outside, "every particle home lies strictly outside the screen");
       if (dot.x < 0) left++;
       if (dot.x > width) right++;
@@ -71,6 +71,15 @@ test("every portrait dot starts outside the viewport, assembles cleanly on a fix
 
     assert.ok(left > 0 && right > 0 && top > 0 && bottom > 0, "particles disperse off all four screen edges");
   }
+});
+
+test("opening entry is fast and arrives mostly within the first half of the duration", () => {
+  assert.ok(ENTRY_DURATION_MS <= 1000, "entry duration stays under one second");
+  const bounds = avatarBounds(1440, 900);
+  const dots = createPhotoDots(photoFixture(), bounds, 1440, 900);
+  const meanEarly =
+    dots.reduce((sum, dot) => sum + dotPosition(dot, 0.35).amount, 0) / dots.length;
+  assert.ok(meanEarly > 0.55, "ease-out entry brings most dots into view quickly");
 });
 
 test("neighboring portrait dots fly independently instead of moving in blocks", () => {

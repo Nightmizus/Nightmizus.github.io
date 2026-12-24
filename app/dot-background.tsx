@@ -7,39 +7,65 @@ import {
   createPhotoDots,
   DOT_RADIUS,
   dotPosition,
+  ENTRY_DURATION_MS,
   portraitPulse,
   samplePhoto,
   type ContainRect,
   type PhotoDot,
   type PhotoSample,
 } from "./particle-field";
-import portraitManifest from "./portrait.generated.json";
+import type { InlinePortraitBridge } from "./portrait-inline";
 
 type DotBackgroundProps = {
   src?: string | null;
   maskSrc?: string | null;
 };
 
-export default function DotBackground({
-  src = portraitManifest.src,
-  maskSrc = portraitManifest.maskSrc,
-}: DotBackgroundProps) {
+type NetworkInformationLike = {
+  saveData?: boolean;
+  effectiveType?: string;
+};
+
+function isSlowConnection(): boolean {
+  const nav = navigator as Navigator & {
+    connection?: NetworkInformationLike;
+    mozConnection?: NetworkInformationLike;
+    webkitConnection?: NetworkInformationLike;
+  };
+  const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+  return Boolean(conn && (conn.saveData || /(?:^|-)2g$/i.test(conn.effectiveType || "")));
+}
+
+export default function DotBackground({ src = null, maskSrc = null }: DotBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d", { alpha: true });
     if (!canvas || !context) return;
+
+    const bridge: InlinePortraitBridge | undefined = window.__mizuPortrait;
+    const staticAlreadyVisible = Boolean(bridge?.staticPainted);
+    if (bridge) {
+      bridge.hydrated = true;
+      bridge.staticPainted = false;
+      bridge.cleanup?.();
+    }
+
     const theme = window.matchMedia("(prefers-color-scheme: dark)");
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const instantShow = staticAlreadyVisible || motion.matches || isSlowConnection();
+
     let width = 0, height = 0;
     let photoDots: PhotoDot[] = [];
     let photo: PhotoSample | undefined;
-    let progress = 0, target = 0;
+    let progress = instantShow ? 1 : 0;
+    let target = 0;
     let frame = 0, previous = 0, lastPaint = 0;
     let disposed = false;
     let scrollFade = 1;
     let photoLayer: HTMLCanvasElement | undefined, photoLayerDark = false;
+    let retryTimer = 0;
 
     const imageLayer = () => {
       if (photoLayer && photoLayerDark === theme.matches) return photoLayer;
@@ -113,9 +139,10 @@ export default function DotBackground({
     const tick = (time: number) => {
       const elapsed = previous ? Math.min(time - previous, 64) : 0;
       previous = time;
-      progress = motion.matches ? target : Math.min(target, progress + elapsed / 2300);
-      // Allow timestamp rounding to maintain 30 fps on 60 Hz displays.
-      if (time - lastPaint >= 1000 / 30 - 0.5 || motion.matches) {
+      progress = motion.matches ? target : Math.min(target, progress + elapsed / ENTRY_DURATION_MS);
+      const animating = progress < target || (scrollFade > 0 && scrollFade < 1);
+      // Run at native display refresh while moving; settle to 30 fps for idle twinkle.
+      if (animating || time - lastPaint >= 1000 / 30 - 0.5 || motion.matches) {
         paint(time);
         lastPaint = time;
       }
@@ -171,9 +198,6 @@ export default function DotBackground({
     };
     resize();
 
-    const image = src ? new Image() : null;
-    const mask = src && maskSrc ? new Image() : null;
-    let maskFailed = false;
     const readPixels = (sourceImage: HTMLImageElement, rect: ContainRect) => {
       const source = document.createElement("canvas");
       source.width = source.height = rect.size;
@@ -183,36 +207,76 @@ export default function DotBackground({
       sourceContext.drawImage(sourceImage, rect.x, rect.y, rect.width, rect.height);
       return sourceContext.getImageData(0, 0, rect.size, rect.size).data;
     };
-    const preparePhoto = () => {
-      if (disposed || photo || !image || !image.naturalWidth) return;
-      if (mask && !maskFailed && !mask.naturalWidth) return;
+
+    const activateSample = (sourceImage: HTMLImageElement, maskImage: HTMLImageElement | null) => {
+      if (disposed || photo || !sourceImage.naturalWidth) return;
       try {
-        const rect = containRect(image.naturalWidth, image.naturalHeight);
-        const imagePixels = readPixels(image, rect);
-        const maskPixels = mask && !maskFailed ? readPixels(mask, rect) : null;
+        const rect = containRect(sourceImage.naturalWidth, sourceImage.naturalHeight);
+        const imagePixels = readPixels(sourceImage, rect);
+        const maskPixels = maskImage && maskImage.naturalWidth ? readPixels(maskImage, rect) : null;
         photo = samplePhoto(imagePixels, maskPixels, rect.size);
         photoDots = createPhotoDots(photo, avatarBounds(width, height), width, height);
         photoLayer = undefined;
         target = 1;
+        if (instantShow) {
+          progress = 1;
+          paint(performance.now());
+        }
         start();
       } catch {
-        // Leave the canvas blank if the decorative portrait cannot be read.
         photo = undefined;
       }
     };
-    if (image && src) {
-      if (/^https?:\/\//i.test(src)) image.crossOrigin = "anonymous";
-      image.onload = preparePhoto;
-      image.src = src;
-    }
-    if (mask && maskSrc) {
-      if (/^https?:\/\//i.test(maskSrc)) mask.crossOrigin = "anonymous";
-      mask.onload = preparePhoto;
-      mask.onerror = () => {
-        maskFailed = true;
-        preparePhoto();
+
+    let image: HTMLImageElement | null = null;
+    let mask: HTMLImageElement | null = null;
+    let maskFailed = false;
+    let retries = 0;
+
+    const loadNetworkPortrait = () => {
+      if (disposed || photo || !src) return;
+      image = new Image();
+      mask = maskSrc ? new Image() : null;
+      const onReady = () => {
+        if (!image || !image.naturalWidth) return;
+        if (mask && !maskFailed && !mask.naturalWidth) return;
+        activateSample(image, mask && !maskFailed ? mask : null);
       };
-      mask.src = maskSrc;
+      if (/^https?:\/\//i.test(src)) image.crossOrigin = "anonymous";
+      image.onload = onReady;
+      image.onerror = () => {
+        if (disposed || photo || retries >= 3) return;
+        retries++;
+        retryTimer = window.setTimeout(loadNetworkPortrait, 700 * retries);
+      };
+      image.src = src;
+
+      if (mask && maskSrc) {
+        if (/^https?:\/\//i.test(maskSrc)) mask.crossOrigin = "anonymous";
+        mask.onload = onReady;
+        mask.onerror = () => {
+          maskFailed = true;
+          onReady();
+        };
+        mask.src = maskSrc;
+      }
+    };
+
+    // Fast path: reuse the precomputed inline PNG already embedded in index.html
+    // (zero image network requests; renders immediately even offline).
+    let inlineImage: HTMLImageElement | null = null;
+    if (bridge?.inlineSrc) {
+      inlineImage = bridge.img ?? new Image();
+      if (inlineImage.complete && inlineImage.naturalWidth > 0) {
+        activateSample(inlineImage, null);
+      } else {
+        const currentInline = inlineImage;
+        currentInline.onload = () => activateSample(currentInline, null);
+        currentInline.onerror = loadNetworkPortrait;
+        if (!currentInline.src) currentInline.src = bridge.inlineSrc;
+      }
+    } else {
+      loadNetworkPortrait();
     }
 
     window.addEventListener("resize", resize);
@@ -223,7 +287,15 @@ export default function DotBackground({
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
-      if (image) image.onload = null;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (inlineImage) {
+        inlineImage.onload = null;
+        inlineImage.onerror = null;
+      }
+      if (image) {
+        image.onload = null;
+        image.onerror = null;
+      }
       if (mask) {
         mask.onload = null;
         mask.onerror = null;

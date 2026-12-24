@@ -3,15 +3,13 @@ import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
-import { syncPortraitManifest } from "./scripts/portrait-manifest.mjs";
+import { syncPortraitManifestAsync } from "./scripts/portrait-manifest.mjs";
 
 function portraitManifest(): Plugin {
   let root = process.cwd();
   let portraitDir = resolve(root, "public", "portrait");
 
-  const sync = () => {
-    syncPortraitManifest(root);
-  };
+  const sync = () => syncPortraitManifestAsync(root);
 
   return {
     name: "portrait-manifest",
@@ -19,15 +17,15 @@ function portraitManifest(): Plugin {
       root = config.root;
       portraitDir = resolve(root, "public", "portrait");
     },
-    buildStart() {
-      sync();
+    async buildStart() {
+      await sync();
     },
     configureServer(server) {
-      sync();
+      void sync();
       server.watcher.add(portraitDir);
       const onFileEvent = (filePath: string) => {
         if (resolve(filePath).startsWith(portraitDir)) {
-          sync();
+          void sync();
         }
       };
       server.watcher.on("add", onFileEvent);

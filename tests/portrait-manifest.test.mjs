@@ -3,7 +3,13 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildPortraitManifest, resolvePortraitFiles, syncPortraitManifest } from "../scripts/portrait-manifest.mjs";
+import {
+  buildInlinePortraitData,
+  buildPortraitManifest,
+  resolvePortraitFiles,
+  syncPortraitManifest,
+  syncPortraitManifestAsync,
+} from "../scripts/portrait-manifest.mjs";
 
 test("resolvePortraitFiles picks any single image and ignores docs and dotfiles", () => {
   assert.deepEqual(
@@ -65,4 +71,18 @@ test("syncPortraitManifest writes versioned encoded URLs and updates when the im
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("buildInlinePortraitData produces a compact PNG data URI for the real portrait and sync preserves it", async () => {
+  const inlineSrc = await buildInlinePortraitData(
+    join(process.cwd(), "public", "portrait", "mizu-avatar.jpg"),
+    join(process.cwd(), "public", "portrait", "mizu-avatar-mask.png"),
+  );
+  assert.ok(inlineSrc && inlineSrc.startsWith("data:image/png;base64,"));
+  assert.ok(inlineSrc.length < 20000, "inline portrait stays compact for direct HTML embedding");
+
+  const manifest = await syncPortraitManifestAsync(process.cwd());
+  assert.equal(manifest.inlineSrc, inlineSrc);
+  const syncResult = syncPortraitManifest(process.cwd());
+  assert.equal(syncResult.inlineSrc, inlineSrc, "syncPortraitManifest preserves precomputed inlineSrc");
 });

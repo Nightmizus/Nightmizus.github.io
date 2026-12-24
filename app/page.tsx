@@ -1,14 +1,22 @@
 import Link from "next/link";
 import DotBackground from "./dot-background";
 import portrait from "./portrait.generated.json";
+import { buildPortraitInlineScript } from "./portrait-inline";
 import { friends, projects } from "./site-data";
 
 export default function Home() {
+  const inlinePortraitScript = buildPortraitInlineScript(
+    "inlineSrc" in portrait ? portrait.inlineSrc : null,
+  );
+
   return (
     <>
       <a className="skip-link" href="#content">Skip to content</a>
       <main className="homepage" id="content">
         <DotBackground src={portrait.src} maskSrc={portrait.maskSrc} />
+        {inlinePortraitScript ? (
+          <script dangerouslySetInnerHTML={{ __html: inlinePortraitScript }} />
+        ) : null}
         <header className="introduction" aria-labelledby="intro-title">
           <div className="introduction-copy">
             <h1 id="intro-title">Mizusumi / 水澄Mizu</h1>

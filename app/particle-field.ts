@@ -1,5 +1,6 @@
 export type Bounds = { x: number; y: number; size: number };
 export const DOT_RADIUS = 1.1;
+export const ENTRY_DURATION_MS = 750;
 export type Dot = {
   x: number;
   y: number;
@@ -35,7 +36,7 @@ export function portraitPulse(dot: Pick<Dot, "phase" | "period">, time: number):
 
 export function dotPosition(dot: Dot, progress: number): { x: number; y: number; amount: number } {
   const t = Math.max(0, Math.min(1, (progress - dot.delay) / (1 - dot.delay)));
-  const amount = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+  const amount = 1 - (1 - t) ** 3;
   const arc = Math.sin(Math.PI * amount) * dot.bend;
   return {
     x: dot.x + (dot.targetX - dot.x) * amount + arc * Math.cos(dot.phase),
@@ -341,7 +342,7 @@ export function createPhotoDots(photo: PhotoSample, bounds: Bounds, width: numbe
       const seed = index * 17 + 1000003;
       const edge = Math.floor(hash(seed) * 4);
       const along = hash(seed + 1);
-      const margin = 32 + hash(seed + 2) * maxSpan * 0.35;
+      const margin = 24 + hash(seed + 2) * maxSpan * 0.14;
       const homeX = edge === 0 ? -margin : edge === 1 ? width + margin : along * width;
       const homeY = edge === 2 ? -margin : edge === 3 ? height + margin : along * height;
       result.push({
@@ -351,8 +352,8 @@ export function createPhotoDots(photo: PhotoSample, bounds: Bounds, width: numbe
         targetY: bounds.y + y,
         phase: hash(seed + 3) * Math.PI * 2,
         period: 2600 + hash(seed + 7) * 2800,
-        delay: hash(seed + 11) * 0.24,
-        bend: (hash(seed + 13) - 0.5) * bounds.size * 0.28,
+        delay: hash(seed + 11) * 0.16,
+        bend: (hash(seed + 13) - 0.5) * bounds.size * 0.24,
         darkOpacity: coverage * luminance ** 1.5,
         lightOpacity: coverage * (1 - luminance) ** 0.7,
       });
